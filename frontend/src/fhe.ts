@@ -1,5 +1,5 @@
 import { initSDK, createInstance, SepoliaConfig, type FhevmInstance } from "@zama-fhe/relayer-sdk/web";
-import type { Signer } from "ethers";
+import { getAddress, type Signer } from "ethers";
 
 let instancePromise: Promise<FhevmInstance> | null = null;
 
@@ -18,7 +18,7 @@ export function getFhe(): Promise<FhevmInstance> {
 /** Encrypts the five fronts in the browser. Returns handles + one proof. */
 export async function encryptArmy(contract: string, user: string, troops: number[]) {
   const fhe = await getFhe();
-  const input = fhe.createEncryptedInput(contract, user);
+  const input = fhe.createEncryptedInput(getAddress(contract), getAddress(user));
   for (const t of troops) input.add8(t);
   const enc = await input.encrypt();
   return { handles: enc.handles.slice(0, 5), proof: enc.inputProof };
@@ -36,7 +36,8 @@ const DAYS = 1;
 
 export async function userDecrypt(contract: string, signer: Signer, handles: string[]) {
   const fhe = await getFhe();
-  const user = await signer.getAddress();
+  const user = getAddress(await signer.getAddress());
+  contract = getAddress(contract);
   if (!session || session.user !== user) {
     const keypair = fhe.generateKeypair();
     const start = Math.floor(Date.now() / 1000);

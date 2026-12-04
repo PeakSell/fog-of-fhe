@@ -1,5 +1,5 @@
 import "./style.css";
-import { BrowserProvider, Contract, ContractFactory, JsonRpcProvider, type Signer } from "ethers";
+import { BrowserProvider, Contract, ContractFactory, JsonRpcProvider, getAddress, type Signer } from "ethers";
 import artifact from "./FogOfFHE.json";
 import { CONTRACT_ADDRESS as CONFIG_ADDRESS, EXPLORER, FRONTS, SEPOLIA_CHAIN_ID, SEPOLIA_HEX, TOTAL } from "./config";
 import { encryptArmy, publicDecryptBattle, userDecrypt } from "./fhe";
@@ -59,7 +59,10 @@ function storedAddress() {
     return "";
   }
 }
-const CONTRACT_ADDRESS = CONFIG_ADDRESS || storedAddress();
+const CONTRACT_ADDRESS = (() => {
+  const a = CONFIG_ADDRESS || storedAddress();
+  return a ? getAddress(a) : "";
+})();
 const ethereum = (window as any).ethereum;
 
 // ---------------------------------------------------------------------------
@@ -142,7 +145,8 @@ async function connect() {
   await ensureSepolia();
   const provider = new BrowserProvider(ethereum);
   state.signer = await provider.getSigner();
-  state.account = accounts[0];
+  // The Zama SDK requires checksummed addresses; wallets often return lowercase.
+  state.account = getAddress(accounts[0]);
   if (CONTRACT_ADDRESS) await loadAll();
   render();
 }
