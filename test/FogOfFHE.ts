@@ -186,6 +186,33 @@ describe("FogOfFHE", function () {
       ).to.be.revertedWithCustomError(game, "AlreadyResolved");
     });
 
+    it("gives the defender a private war report of which fronts fell", async function () {
+      const id = await post(alice, [10, 30, 20, 25, 15]);
+      // bob takes North (40>10) and South (20>15); ties on Center; loses East and West
+      const battleId = await attack(bob, id, [40, 10, 20, 10, 20]);
+      const b = await game.getBattle(battleId);
+      const mask = Number(await fhevm.userDecryptEuint(FhevmType.euint8, b.report, address, alice));
+      expect(mask & 0b11111).to.eq(0b10001); // fronts 0 (North) and 4 (South)
+      expect(mask & 32).to.eq(32); // attacker army was valid
+    });
+
+    it("hides the war report from the attacker and from the public", async function () {
+      const id = await post(alice, [20, 20, 20, 20, 20]);
+      const battleId = await attack(bob, id, [21, 21, 21, 21, 16]);
+      const b = await game.getBattle(battleId);
+      await expect(fhevm.userDecryptEuint(FhevmType.euint8, b.report, address, bob)).to.be.rejected;
+      await expect(fhevm.publicDecrypt([b.report])).to.be.rejected;
+    });
+
+    it("flags an invalid attacker in the war report", async function () {
+      const id = await post(alice, [20, 20, 20, 20, 20]);
+      const b = await game.getBattle(await attack(bob, id, [90, 90, 0, 0, 0]));
+      const mask = Number(await fhevm.userDecryptEuint(FhevmType.euint8, b.report, address, alice));
+      expect(mask & 32).to.eq(0);
+      expect(mask & 0b11111).to.eq(0b00011); // took North and East on troop counts, still loses
+      expect((await resolve(Number(await game.battleCount()) - 1)).attackerWonClear).to.eq(false);
+    });
+
     it("never makes troop counts publicly decryptable", async function () {
       const id = await post(alice, [20, 20, 20, 20, 20]);
       await attack(bob, id, [21, 21, 21, 21, 16]);

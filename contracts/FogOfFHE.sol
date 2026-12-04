@@ -19,6 +19,9 @@ import {ZamaEthereumConfig} from "@fhevm/solidity/config/ZamaConfig.sol";
 ///    always loses, an invalid defender always falls. Validity is checked on encrypted data.
 ///  - Only two things are ever made public: who won, and which front was the high ground.
 ///    Troop counts, per-front results and the score stay encrypted.
+///  - The defender (and only the defender) can decrypt a private war report: which fronts
+///    the attacker took. Attacking armies are single-use, so this leaks nothing about any
+///    army that will fight again, while the attacker learns nothing beyond win/lose.
 ///  - Each address may attack a given army only once, to limit probing.
 contract FogOfFHE is ZamaEthereumConfig {
     uint8 public constant FRONTS = 5;
@@ -41,6 +44,7 @@ contract FogOfFHE is ZamaEthereumConfig {
         uint256 armyId;
         ebool attackerWon; // publicly decryptable
         euint8 highGround; // publicly decryptable, 0..4
+        euint8 report; // defender-only: bit i = attacker took front i, bit 5 = attacker army valid
         bool resolved;
         bool attackerWonClear;
         uint8 highGroundClear;
@@ -151,8 +155,10 @@ contract FogOfFHE is ZamaEthereumConfig {
         hasAttacked[armyId][msg.sender] = true;
 
         euint8[5] memory atk = _readArmy(troops, inputProof);
-        (ebool attackerWon, euint8 highGround) = _fight(atk, armyId);
+        (ebool attackerWon, euint8 highGround, euint8 report) = _fight(atk, armyId);
 
+        FHE.allowThis(report);
+        FHE.allow(report, def.owner);
         FHE.allowThis(attackerWon);
         FHE.allowThis(highGround);
         FHE.makePubliclyDecryptable(attackerWon);
@@ -165,6 +171,7 @@ contract FogOfFHE is ZamaEthereumConfig {
                 armyId: armyId,
                 attackerWon: attackerWon,
                 highGround: highGround,
+                report: report,
                 resolved: false,
                 attackerWonClear: false,
                 highGroundClear: 0,
@@ -268,23 +275,48 @@ contract FogOfFHE is ZamaEthereumConfig {
 
     /// @dev Computes the battle on encrypted data.
     ///      attacker wins  <=>  attacker valid AND (defender invalid OR score >= 4)
-    function _fight(euint8[5] memory atk, uint256 armyId) private returns (ebool attackerWon, euint8 highGround) {
+    function _fight(
+        euint8[5] memory atk,
+        uint256 armyId
+    ) private returns (ebool attackerWon, euint8 highGround, euint8 report) {
         // Encrypted random high-ground front in [0, 5).
         // randEuint16 % 5 has a bias below 0.002%, documented in the README.
         highGround = FHE.asEuint8(FHE.rem(FHE.randEuint16(), 5));
 
-        euint8 score = FHE.asEuint8(0);
+        ebool[5] memory took = _frontsTaken(atk, armyId);
+        ebool atkValid = _isValid(atk);
+
+        ebool beatsDefense = FHE.or(FHE.not(_valid[armyId]), FHE.ge(_score(took, highGround), POINTS_TO_WIN));
+        attackerWon = FHE.and(atkValid, beatsDefense);
+        report = _report(took, atkValid);
+    }
+
+    /// @dev took[i] = attacker has strictly more troops on front i (ties go to the defender).
+    function _frontsTaken(euint8[5] memory atk, uint256 armyId) private returns (ebool[5] memory took) {
+        for (uint8 i = 0; i < FRONTS; i++) {
+            took[i] = FHE.gt(atk[i], _troops[armyId][i]);
+        }
+    }
+
+    /// @dev 1 point per front taken, 2 for the high ground. Never decrypted.
+    function _score(ebool[5] memory took, euint8 highGround) private returns (euint8 score) {
+        euint8 zero = FHE.asEuint8(0);
         euint8 one = FHE.asEuint8(1);
         euint8 two = FHE.asEuint8(2);
-        euint8 zero = FHE.asEuint8(0);
+        score = zero;
         for (uint8 i = 0; i < FRONTS; i++) {
-            ebool won = FHE.gt(atk[i], _troops[armyId][i]);
             euint8 weight = FHE.select(FHE.eq(highGround, i), two, one);
-            score = FHE.add(score, FHE.select(won, weight, zero));
+            score = FHE.add(score, FHE.select(took[i], weight, zero));
         }
+    }
 
-        ebool beatsDefense = FHE.or(FHE.not(_valid[armyId]), FHE.ge(score, POINTS_TO_WIN));
-        attackerWon = FHE.and(_isValid(atk), beatsDefense);
+    /// @dev Bitmask for the defender's private war report.
+    function _report(ebool[5] memory took, ebool atkValid) private returns (euint8 mask) {
+        euint8 zero = FHE.asEuint8(0);
+        mask = FHE.select(atkValid, FHE.asEuint8(32), zero);
+        for (uint8 i = 0; i < FRONTS; i++) {
+            mask = FHE.add(mask, FHE.select(took[i], FHE.asEuint8(uint8(1) << i), zero));
+        }
     }
 
     /// @dev Sum in 16 bits so five 8-bit values can never overflow, then compare to 100.

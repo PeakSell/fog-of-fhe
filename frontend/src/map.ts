@@ -34,7 +34,13 @@ export interface MapOptions {
   className?: string;
   /** Unique id prefix so several maps can live on one page. */
   id: string;
+  /** Defender war report: colour each front as held or fallen. */
+  status?: ("held" | "fell" | null)[];
+  /** Play the front-by-front clash animation (delay in ms before it starts). */
+  clashFrom?: number;
 }
+
+export const CLASH_STEP_MS = 650;
 
 function pips(troops: number, cx: number, top: number) {
   const n = Math.round(troops / 5);
@@ -71,8 +77,8 @@ function fogLayer(id: string, i: number, r: Region) {
     </g>`;
 }
 
-function mountain(cx: number, cy: number) {
-  return `<g class="hg-mark" transform="translate(${cx},${cy})">
+function mountain(cx: number, cy: number, delay = 400) {
+  return `<g class="hg-mark" style="animation-delay:${delay}ms" transform="translate(${cx},${cy})">
       <path d="M-22,10 L-8,-10 L0,0 L8,-14 L24,10 Z" />
       <path d="M8,-14 L8,-30 L22,-25 L8,-20" class="flag"/>
     </g>`;
@@ -94,9 +100,16 @@ export function battleMap(o: MapOptions) {
     ${REGIONS.map((r, i) => {
       const t = o.troops?.[i];
       const isHg = o.highGround === i;
+      const st = o.status?.[i] ?? "";
+      const clash =
+        o.clashFrom !== undefined
+          ? `<g transform="translate(${r.cx},${r.cy})"><g class="clash" style="animation-delay:${o.clashFrom + i * CLASH_STEP_MS}ms">
+               <circle r="34" class="ring"/><path d="M-14,-14 L14,14 M14,-14 L-14,14" class="swords"/>
+             </g></g>`
+          : "";
       return `
-      <g class="region ${o.selected === i ? "selected" : ""} ${isHg ? "hg" : ""} ${o.interactive ? "clickable" : ""}" ${o.interactive ? `data-region="${i}"` : ""}>
-        ${isHg ? `<circle cx="${r.cx}" cy="${r.cy}" r="90" fill="url(#${o.id}-glow)" class="hg-glow"/>` : ""}
+      <g class="region ${o.selected === i ? "selected" : ""} ${isHg ? "hg" : ""} ${st} ${o.interactive ? "clickable" : ""}" ${o.interactive ? `data-region="${i}"` : ""}>
+        ${isHg ? `<circle cx="${r.cx}" cy="${r.cy}" r="90" fill="url(#${o.id}-glow)" class="hg-glow" style="animation-delay:${o.clashFrom !== undefined ? o.clashFrom + FRONTS.length * CLASH_STEP_MS : 0}ms"/>` : ""}
         <path d="${r.path}" class="land"/>
         <path d="${r.path}" fill="url(#${o.id}-hatch)" class="land-tex"/>
         <text x="${r.cx}" y="${r.cy - 30}" class="front-name">${FRONTS[i].toUpperCase()}</text>
@@ -106,8 +119,10 @@ export function battleMap(o: MapOptions) {
             : ""
         }
         ${fog[i] ? fogLayer(o.id, i, r) : ""}
-        ${isHg ? mountain(r.cx + 50, r.cy + 26) : ""}
+        ${isHg ? mountain(r.cx + 50, r.cy + 26, o.clashFrom !== undefined ? o.clashFrom + FRONTS.length * CLASH_STEP_MS : 400) : ""}
+        ${st ? `<text x="${r.cx}" y="${r.cy + 44}" class="st-label">${st === "fell" ? "FELL" : "HELD"}</text>` : ""}
         <path d="${r.path}" class="edge"/>
+        ${clash}
       </g>`;
     }).join("")}
     <g class="compass" transform="translate(440,322)">
@@ -165,4 +180,43 @@ export function emblem(seed: string, size = 44) {
     ${field}
     <g fill="${light}" transform="translate(0,1)">${glyph}</g>
   </svg>`;
+}
+
+// ---------------------------------------------------------------------------
+// Ranks earned from points
+// ---------------------------------------------------------------------------
+
+export const RANKS = [
+  { min: 0, name: "Recruit", stripes: 0, stars: 0 },
+  { min: 1, name: "Private", stripes: 1, stars: 0 },
+  { min: 3, name: "Corporal", stripes: 2, stars: 0 },
+  { min: 6, name: "Sergeant", stripes: 3, stars: 0 },
+  { min: 10, name: "Lieutenant", stripes: 0, stars: 1 },
+  { min: 15, name: "Captain", stripes: 0, stars: 2 },
+  { min: 22, name: "Major", stripes: 0, stars: 3 },
+  { min: 30, name: "Colonel", stripes: 1, stars: 3 },
+  { min: 40, name: "General", stripes: 2, stars: 4 },
+];
+
+export function rankOf(points: number) {
+  let r = RANKS[0];
+  for (const k of RANKS) if (points >= k.min) r = k;
+  const next = RANKS[RANKS.indexOf(r) + 1];
+  return { ...r, next };
+}
+
+export function rankBadge(points: number, size = 22) {
+  const r = rankOf(points);
+  let inner = "";
+  for (let i = 0; i < r.stripes; i++) {
+    const y = 4 + i * 5 + (r.stars ? 6 : 0);
+    inner += `<path d="M3,${y} L11,${y + 4} L19,${y} L19,${y + 3} L11,${y + 7} L3,${y + 3} Z" class="rk-stripe"/>`;
+  }
+  const starW = 5;
+  for (let i = 0; i < r.stars; i++) {
+    const x = 11 - ((r.stars - 1) * starW) / 2 + i * starW;
+    inner += `<path transform="translate(${x},${r.stripes ? 4 : 11}) scale(.32)" d="M0,-10 L2.9,-3 L10,-3 L4.3,1.5 L6.5,9 L0,4.5 L-6.5,9 L-4.3,1.5 L-10,-3 L-2.9,-3 Z" class="rk-star"/>`;
+  }
+  if (!inner) inner = `<circle cx="11" cy="11" r="3" class="rk-dot"/>`;
+  return `<svg class="rank-badge" width="${size}" height="${size}" viewBox="0 0 22 22" aria-label="${r.name}"><rect x="1" y="1" width="20" height="20" rx="5" class="rk-bg"/>${inner}</svg>`;
 }

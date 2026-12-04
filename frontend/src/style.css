@@ -256,3 +256,54 @@ footer { margin-top: 50px; color: var(--muted); font-size: 13px; border-top: 1px
   * { animation: none !important; }
   .map .pip { opacity: .85; }
 }
+
+/* ===================== Battle animation, war log, ranks ===================== */
+.map .clash { opacity: 0; animation: clash .9s ease-out both; }
+.map .clash .ring { fill: none; stroke: var(--brass); stroke-width: 3; }
+.map .clash .swords { stroke: #fff4d6; stroke-width: 4; stroke-linecap: round; }
+@keyframes clash {
+  0% { opacity: 0; transform: scale(.3); }
+  35% { opacity: 1; transform: scale(1.15); }
+  100% { opacity: 0; transform: scale(1.6); }
+}
+.map .clash { transform-box: fill-box; transform-origin: center; }
+.map .region.fell .land { fill: #4a2620; }
+.map .region.held .land { fill: #23402b; }
+.map .st-label { font: 800 10px var(--mono); letter-spacing: .2em; text-anchor: middle; fill: #e8e4da; }
+.map .region.fell .st-label { fill: #ff9b85; }
+.map .region.held .st-label { fill: #a6e3a9; }
+.map .hg-glow { opacity: 0; animation: glow-in .6s forwards, pulse 2.4s ease-in-out infinite .6s; }
+@keyframes glow-in { to { opacity: 1; } }
+
+.stamp-slot { min-height: 70px; display: grid; place-items: center; }
+.battle-log { list-style: none; margin: 10px auto 6px; padding: 0; max-width: 620px; font-size: 14px; }
+.battle-log li { opacity: 0; padding: 6px 10px; border-left: 2px solid var(--line); animation: log-in .35s forwards; }
+.battle-log li b { color: var(--text); }
+@keyframes log-in { from { opacity: 0; transform: translateX(-8px); } to { opacity: 1; transform: none; } }
+.hgtxt { color: var(--brass) !important; }
+
+.war-log { display: grid; gap: 8px; }
+.log-entry { display: flex; justify-content: space-between; align-items: center; gap: 12px; background: var(--panel); border: 1px solid var(--line); border-left: 4px solid var(--line); border-radius: 10px; padding: 12px 14px; }
+.log-entry.w { border-left-color: var(--green); }
+.log-entry.l { border-left-color: var(--red); }
+.log-entry.p { border-left-color: var(--cipher); }
+.log-line { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.log-sub { color: var(--muted); font-size: 12px; margin-top: 6px; }
+.badge { font-size: 12px; padding: 3px 9px; border-radius: 999px; background: var(--panel-2); font-weight: 700; }
+.badge.win { color: var(--green); }
+.badge.loss { color: var(--red); }
+.badge.fog { color: var(--cipher); }
+.private { color: var(--brass); }
+.who { display: inline-flex; align-items: center; gap: 6px; }
+.who .you { color: var(--brass); font-size: 11px; text-transform: uppercase; }
+
+.rank-badge { flex: none; vertical-align: middle; }
+.rank-badge .rk-bg { fill: #2b2414; stroke: var(--brass-dim); }
+.rank-badge .rk-stripe, .rank-badge .rk-star { fill: var(--brass); }
+.rank-badge .rk-dot { fill: var(--muted); }
+.rank-name { font-weight: 700; color: var(--brass); }
+.wallet-btn { display: inline-flex; align-items: center; gap: 6px; }
+
+.reports { margin-top: 14px; border-top: 1px dashed var(--line); padding-top: 10px; font-size: 13px; }
+.reports-title { font-weight: 700; margin-bottom: 6px; }
+.report-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 6px 0; }

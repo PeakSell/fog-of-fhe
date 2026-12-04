@@ -6,8 +6,8 @@ Fog of FHE is an asynchronous [Colonel Blotto](https://en.wikipedia.org/wiki/Blo
 
 Built on the [Zama Protocol](https://www.zama.org) (FHEVM) for the Zama Developer Program Mainnet Season 5 — *Confidential Gaming*.
 
-- 🎮 **Play:** `https://<your-github-name>.github.io/fog-of-fhe/`
-- 📜 **Contract (Sepolia):** [`0x770DAc6B7F9DA4A1f6Fc50387d9988c661452C74`](https://sepolia.etherscan.io/address/0x770DAc6B7F9DA4A1f6Fc50387d9988c661452C74)
+- 🎮 **Play:** https://peaksell.github.io/fog-of-fhe/
+- 📜 **Contract (Sepolia, verified):** `<address>`
 - 🎬 **Video:** `<link>`
 
 ---
@@ -23,7 +23,8 @@ In Fog of FHE:
 3. **Attack other armies** with a new secret split of your own.
 4. **Win fronts** by having *strictly* more troops. **Ties go to the defender.**
 5. **High Ground:** every battle, one front is drawn at random and counts **double**. There are 6 points; the attacker needs **4** to win.
-6. **Points:** breaking an army's streak pays **3 + the length of its streak**. Every successful defense pays its owner **1**.
+6. **Points:** breaking an army's streak pays **3 + the length of its streak**. Every successful defense pays its owner **1**. Points earn ranks, from Recruit to General.
+7. **War reports:** after every attack, the defender — and only the defender — can decrypt which fronts the attacker took, and adapt their next defense.
 
 ## Why this game cannot exist without FHE
 
@@ -36,8 +37,15 @@ With FHE, a defense can be fought **again and again without ever being revealed*
 | Troops of every army | Only its owner (user decryption via the Zama KMS) |
 | Per-front results, score | Nobody, ever |
 | Army validity (does it total 100?) | Only its owner — and the contract, on ciphertext |
+| Which fronts the attacker took (war report) | Only the defender |
 | High Ground front | Everyone, *after* the battle |
 | Winner | Everyone, *after* the battle |
+
+### Why the defender — and only the defender — gets the war report
+
+Per-front results are the most interesting thing a battle produces, and also the most dangerous. If they were public, every lost front would reveal a lower bound on the defense ("North held against 30, so it has at least 30"), and after a few attacks the defense would be mapped and beaten forever.
+
+Fog of FHE uses the ACL to give them to exactly one person. Attacking armies are single-use, so telling the defender how the attacker split their troops leaks nothing that will ever fight again; the defender already knows their own army. The attacker, whose target *will* fight again, learns only win/lose. Selective disclosure — not all-or-nothing privacy — is what makes the game work.
 
 Because strategies are never revealed, a strong defense can't be copied, and a long streak becomes a real prize. Blotto turns into a game of reading the meta and the people in it.
 
@@ -54,6 +62,7 @@ encrypt 5 × euint8 ───────────▶ postArmy / attack
                                  │    w_i    = highGround == i ? 2 : 1
                                  │    score += won_i ? w_i : 0
                                  ├─ attackerWon = atkValid ∧ (¬defValid ∨ score ≥ 4)
+                                 ├─ report = Σ won_i·2^i + atkValid·32 → FHE.allow(defender)
                                  └─ makePubliclyDecryptable(attackerWon, highGround)
 publicDecrypt(handles) ─────────────────────────────────────────────────▶ decrypt + sign
 resolveBattle(clear, proof) ───▶ FHE.checkSignatures → update streaks & points
@@ -65,14 +74,15 @@ Key design choices:
 - **Cheating is caught on ciphertext.** An army that doesn't total exactly 100 is flagged by an encrypted check. An invalid attacker always loses; an invalid defender always falls. Nobody ever sees the troops.
 - **On-chain, verifiable randomness.** The High Ground comes from `FHE.randEuint16()` inside the attack transaction, so not even the attacker knows it when committing. `% 5` on 16 bits has a bias below 0.002%.
 - **Trustless resolution.** `resolveBattle` can be called by anyone, but only with the KMS signatures checked by `FHE.checkSignatures` — results cannot be forged.
-- **Anti-probing.** Each address can attack a given army only once, and only win/lose (never the score) is revealed.
+- **Anti-probing.** Each address can attack a given army only once, and the attacker learns only win/lose (never the score or per-front results).
+- **Honest storytelling.** The battle animation plays a clash on every front, but never claims an outcome it doesn't know: the fog keeps per-front results, and the log only states the two revealed facts.
 - **Overflow-safe.** Troops are `euint8`; their sum is computed in `euint16`, so five values can never wrap around to 100.
 
 ## Repository layout
 
 ```
 contracts/FogOfFHE.sol   the game contract
-test/FogOfFHE.ts         14 tests on the local FHEVM mock
+test/FogOfFHE.ts         17 tests on the local FHEVM mock
 deploy/deploy.ts            hardhat-deploy script
 frontend/                   web app (Vite + TypeScript + ethers + @zama-fhe/relayer-sdk)
 docs/                       built web app, served by GitHub Pages
@@ -113,9 +123,12 @@ FogOfFHE
     ✔ breaking a streak pays a bonus
     ✔ blocks attacking your own army and attacking twice
     ✔ cannot be resolved twice or with a forged result
+    ✔ gives the defender a private war report of which fronts fell
+    ✔ hides the war report from the attacker and from the public
+    ✔ flags an invalid attacker in the war report
     ✔ never makes troop counts publicly decryptable
 
-14 passing
+17 passing
 ```
 
 ## Limitations and next steps
