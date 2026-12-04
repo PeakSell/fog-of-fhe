@@ -9,7 +9,7 @@ import { battleMap, emblem, rankBadge, rankOf, CLASH_STEP_MS } from "./map";
 // State
 // ---------------------------------------------------------------------------
 
-type Tab = "arena" | "mine" | "battles" | "leaderboard";
+type Tab = "arena" | "mine" | "battles";
 
 interface ArmyView {
   id: number;
@@ -47,6 +47,8 @@ const state = {
   battles: [] as BattleView[],
   players: [] as { address: string; points: number; wins: number; losses: number }[],
   attacked: new Set<number>(),
+  names: new Map<string, string>(), // lowercase address -> public name
+  postsLeft: 3,
   loading: true,
 };
 
@@ -56,7 +58,7 @@ const app = document.getElementById("app")!;
 // from this browser's deploy screen is used, so the game can be tried right away.
 function storedAddress() {
   try {
-    return localStorage.getItem("fof2:deployed") ?? "";
+    return localStorage.getItem("fof3:deployed") ?? "";
   } catch {
     return "";
   }
@@ -76,8 +78,11 @@ const esc = (s: string) =>
 const short = (a: string) => `${a.slice(0, 6)}…${a.slice(-4)}`;
 const same = (a: string, b: string) => !!a && !!b && a.toLowerCase() === b.toLowerCase();
 const pointsOf = (a: string) => state.players.find((p) => same(p.address, a))?.points ?? 0;
+const nameOf = (a: string) => state.names.get(a.toLowerCase()) ?? "";
+const displayName = (a: string) => esc(nameOf(a) || "Unnamed soldier");
+// Addresses are never shown to other players: names only.
 const who = (a: string) =>
-  `<span class="who">${rankBadge(pointsOf(a), 18)}<span class="mono">${short(a)}</span>${same(a, state.account) ? ` <b class="you">you</b>` : ""}</span>`;
+  `<span class="who">${rankBadge(pointsOf(a), 18)}<b class="pname">${displayName(a)}</b>${same(a, state.account) ? ` <span class="you">you</span>` : ""}</span>`;
 function ago(ts: number) {
   const d = Math.max(0, Date.now() / 1000 - ts);
   if (d < 60) return "just now";
@@ -102,7 +107,8 @@ function toast(msg: string) {
   el.className = "toast";
   el.textContent = msg;
   document.body.appendChild(el);
-  setTimeout(() => el.remove(), 3500);
+  setTimeout(() => el.classList.add("out"), 3600);
+  setTimeout(() => el.remove(), 4100);
 }
 
 const ERRORS: Record<string, string> = {
@@ -113,6 +119,10 @@ const ERRORS: Record<string, string> = {
   AlreadyAttacked: "You have already attacked this army. Each player gets one shot per army.",
   NotOwner: "Only the owner can do that.",
   AlreadyResolved: "This battle already has a verdict.",
+  NoName: "Choose a name first.",
+  InvalidName: "Names are 3–16 characters: letters, digits, spaces, _ and -.",
+  NameTaken: "That name is already taken.",
+  DailyLimit: "You've posted 3 defenses today. The limit resets at 00:00 UTC.",
 };
 
 function friendlyError(e: any): string {
@@ -166,6 +176,86 @@ async function connect() {
   state.account = getAddress(accounts[0]);
   if (CONTRACT_ADDRESS) await loadAll();
   render();
+  if (CONTRACT_ADDRESS && !nameOf(state.account)) openNameModal();
+}
+
+// ---------------------------------------------------------------------------
+// Public name (shown instead of the wallet address everywhere)
+// ---------------------------------------------------------------------------
+
+const NAME_RE = /^[A-Za-z0-9 _-]{3,16}$/;
+
+function openNameModal(then?: () => void) {
+  const current = nameOf(state.account);
+  const backdrop = document.createElement("div");
+  backdrop.className = "backdrop";
+  backdrop.innerHTML = `
+  <div class="modal name-modal">
+    <div class="name-emblem">${rankBadge(pointsOf(state.account), 48)}</div>
+    <h2>${current ? "Change your name" : "Choose your commander name"}</h2>
+    <p class="muted">This name is shown on the leaderboard, in the war log, in battles and on your armies.
+    <b>Fog of FHE never shows your wallet address</b> to other players.</p>
+    <label class="field">
+      <input id="pname" maxlength="16" placeholder="e.g. Night Owl" value="${esc(current)}" autocomplete="off" />
+      <span class="name-hint muted small" id="name-hint">3–16 characters · letters, digits, spaces, _ and -</span>
+    </label>
+    <p class="muted small">Like any blockchain app, transactions are still public on block explorers.</p>
+    <div class="modal-actions">
+      <button class="btn ghost" data-close>${current ? "Cancel" : "Later"}</button>
+      <button class="btn" data-save disabled>Save name</button>
+    </div>
+  </div>`;
+  document.body.appendChild(backdrop);
+  const input = backdrop.querySelector<HTMLInputElement>("#pname")!;
+  const hint = backdrop.querySelector<HTMLElement>("#name-hint")!;
+  const save = backdrop.querySelector<HTMLButtonElement>("[data-save]")!;
+  let seq = 0;
+  const check = async () => {
+    const v = input.value.trim();
+    const my = ++seq;
+    save.disabled = true;
+    if (!NAME_RE.test(v)) {
+      hint.textContent = "3–16 characters · letters, digits, spaces, _ and -";
+      hint.className = "name-hint muted small";
+      return;
+    }
+    if (v === current) return;
+    hint.textContent = "Checking…";
+    try {
+      const ok: boolean = await readContract().isNameAvailable(v, state.account);
+      if (my !== seq) return;
+      hint.textContent = ok ? "✓ Available" : "✗ Taken — try another";
+      hint.className = `name-hint small ${ok ? "win" : "loss"}`;
+      save.disabled = !ok;
+    } catch {
+      hint.textContent = "";
+      save.disabled = false;
+    }
+  };
+  let timer: number | undefined;
+  input.addEventListener("input", () => {
+    clearTimeout(timer);
+    timer = window.setTimeout(check, 300);
+  });
+  input.focus();
+  backdrop.querySelector("[data-close]")!.addEventListener("click", () => backdrop.remove());
+  save.addEventListener("click", async () => {
+    save.disabled = true;
+    save.textContent = "Confirm in wallet…";
+    try {
+      await (await writeContract().setName(input.value.trim())).wait();
+      backdrop.remove();
+      await loadAll();
+      render();
+      toast(`Welcome to the fog, ${input.value.trim()}.`);
+      then?.();
+    } catch (e) {
+      hint.textContent = friendlyError(e);
+      hint.className = "name-hint small loss";
+      save.textContent = "Save name";
+      save.disabled = false;
+    }
+  });
 }
 
 async function ensureSepolia() {
@@ -240,6 +330,18 @@ async function loadAll() {
   );
   players.sort((a, b) => b.points - a.points);
 
+  const names = new Map<string, string>();
+  const everyone = new Set<string>([...addresses, ...armies.map((a) => a.owner), ...battles.map((b) => b.attacker)]);
+  if (state.account) everyone.add(state.account);
+  await Promise.all(
+    [...everyone].map(async (a) => {
+      const n: string = await c.nameOf(a);
+      if (n) names.set(a.toLowerCase(), n);
+    }),
+  );
+  state.names = names;
+  if (state.account) state.postsLeft = Number(await c.postsLeftToday(state.account));
+
   state.armies = armies;
   state.battles = battles.reverse();
   state.players = players;
@@ -270,13 +372,17 @@ function render() {
         <div class="hero-caption">Five fronts. Every army under the fog. <b>Only the winner comes out.</b></div>
       </div>
     </section>
-    <nav class="tabs">
-      ${tabBtn("arena", `Arena (${state.armies.filter((a) => a.active).length})`)}
-      ${tabBtn("mine", "My armies")}
-      ${tabBtn("battles", `Battles (${state.battles.length})`)}
-      ${tabBtn("leaderboard", "Leaderboard")}
-    </nav>
-    <main id="view">${state.loading ? `<div class="empty">Loading the arena…</div>` : view()}</main>
+    <div class="layout">
+      <div class="main-col">
+        <nav class="tabs">
+          ${tabBtn("arena", `Arena (${state.armies.filter((a) => a.active).length})`)}
+          ${tabBtn("mine", "My armies")}
+          ${tabBtn("battles", `Battles (${state.battles.length})`)}
+        </nav>
+        <main id="view">${state.loading ? `<div class="empty">Loading the arena…</div>` : view()}</main>
+      </div>
+      <aside class="sidebar">${leaderboardView()}</aside>
+    </div>
     ${secretTable()}
     ${howItWorks()}
     <footer>
@@ -294,8 +400,12 @@ function header() {
     ${
       state.account
         ? `<div class="wallet">
-            <button class="pill wallet-btn" data-wallet>${rankBadge(pointsOf(state.account), 18)} ${rankOf(pointsOf(state.account)).name} · ${short(state.account)} ▾</button>
+            <button class="pill wallet-btn" data-wallet>${rankBadge(pointsOf(state.account), 18)} ${
+              nameOf(state.account) ? displayName(state.account) : "Choose a name"
+            } <span class="muted">· ${rankOf(pointsOf(state.account)).name}</span> ▾</button>
             <div class="wallet-menu" hidden>
+              <div class="wm-addr" title="Only you see this">${short(state.account)} · only visible to you</div>
+              <button data-wmenu="name">${nameOf(state.account) ? "Change name" : "Choose a name"}</button>
               <button data-wmenu="copy">Copy address</button>
               <a href="${EXPLORER}/address/${state.account}" target="_blank" rel="noopener">View on Etherscan ↗</a>
               <button data-wmenu="disconnect" class="danger">Disconnect</button>
@@ -318,8 +428,6 @@ function view() {
       return mineView();
     case "battles":
       return battlesView();
-    case "leaderboard":
-      return leaderboardView();
   }
 }
 
@@ -330,23 +438,17 @@ function lockedFronts() {
 function armyCard(a: ArmyView, mine: boolean) {
   const attacked = state.attacked.has(a.id);
   let action = "";
-  if (mine) {
-    action = `<button class="btn small ghost" data-act="reveal" data-id="${a.id}">Show my troops</button>
-      ${a.active ? `<button class="btn small ghost" data-act="retire" data-id="${a.id}">Retire</button>` : ""}`;
-  } else if (!a.active) {
-    action = `<span class="muted">Retired</span>`;
-  } else if (attacked) {
-    action = `<button class="btn small" disabled>Already attacked</button>`;
-  } else {
-    action = `<button class="btn small" data-act="attack" data-id="${a.id}">Attack</button>`;
-  }
+  if (mine) action = `<span class="muted small">Tap to open · troops & war reports</span>`;
+  else if (!a.active) action = `<span class="muted">Retired</span>`;
+  else if (attacked) action = `<button class="btn small" disabled>Already attacked</button>`;
+  else action = `<button class="btn small" data-act="attack" data-id="${a.id}">Attack</button>`;
   return `
-  <div class="card">
+  <div class="card army-card" data-open-army="${a.id}" tabindex="0" role="button" aria-label="Open ${esc(a.name)}">
     <div class="card-head">
       ${emblem(`${a.id}:${a.owner}`)}
       <div>
         <h3>${esc(a.name)}${mine ? `<span class="tag mine">yours</span>` : ""}${!a.active ? `<span class="tag dead">retired</span>` : ""}</h3>
-        <div class="owner">#${a.id} · ${short(a.owner)}</div>
+        <div class="owner">by ${who(a.owner)}</div>
       </div>
       ${a.streak >= 3 ? `<div class="fire" title="Unbeaten streak">🔥${a.streak}</div>` : ""}
     </div>
@@ -357,29 +459,92 @@ function armyCard(a: ArmyView, mine: boolean) {
       <div><b>${a.falls}</b>fell</div>
       <div><b>${a.bestStreak}</b>best</div>
     </div>
-    <div class="actions">${action}</div>
-    <div class="reveal" id="reveal-${a.id}"></div>
-    ${mine ? warReports(a) : ""}
+    <div class="actions">${action}<span class="expand" aria-hidden="true">⤢</span></div>
   </div>`;
 }
 
-function warReports(a: ArmyView) {
-  const list = state.battles.filter((b) => b.armyId === a.id);
-  if (!list.length) return `<div class="reports muted">No attacks yet.</div>`;
-  return `<div class="reports">
-    <div class="reports-title">🔐 War reports <span class="muted">— only you can read these</span></div>
-    ${list
-      .map(
-        (b) => `<div class="report-row">
-          <span>#${b.id} · ${who(b.attacker)} · ${
-            b.resolved ? (b.attackerWon ? `<span class="loss">fell</span>` : `<span class="win">held</span>`) : "in the fog"
-          }</span>
-          <button class="btn small ghost" data-act="report" data-id="${b.id}">Read</button>
+/** Full-size view of one army: big map, actions, battle history and (for the owner) war reports. */
+function openArmyDetail(id: number) {
+  const a = state.armies[id];
+  if (!a) return;
+  const mine = same(a.owner, state.account);
+  const attacked = state.attacked.has(a.id);
+  const history = state.battles.filter((b) => b.armyId === a.id);
+
+  let actions = "";
+  if (mine) {
+    actions = `<button class="btn" data-act="reveal" data-id="${a.id}">🔓 Show my troops</button>
+      ${a.active ? `<button class="btn ghost" data-act="retire" data-id="${a.id}">Retire</button>` : ""}`;
+  } else if (!a.active) actions = `<span class="muted">This army is retired.</span>`;
+  else if (attacked) actions = `<button class="btn" disabled>Already attacked</button>`;
+  else actions = `<button class="btn red" data-act="attack" data-id="${a.id}">⚔ Attack this army</button>`;
+
+  const backdrop = document.createElement("div");
+  backdrop.className = "backdrop";
+  backdrop.innerHTML = `
+  <div class="modal wide detail">
+    <button class="close-x" data-close aria-label="Close">✕</button>
+    <div class="detail-head">
+      ${emblem(`${a.id}:${a.owner}`, 64)}
+      <div>
+        <h2>${esc(a.name)}${mine ? `<span class="tag mine">yours</span>` : ""}${!a.active ? `<span class="tag dead">retired</span>` : ""}</h2>
+        <div class="owner">by ${who(a.owner)} · army #${a.id}</div>
+      </div>
+    </div>
+    <div class="detail-body">
+      <div class="detail-map" id="reveal-${a.id}">
+        ${battleMap({ id: `detail-${a.id}`, fog: [true, true, true, true, true] })}
+        <p class="muted small center">${mine ? "Your troops are encrypted. Only you can lift the fog — tap “Show my troops”." : "Encrypted forever. Nobody can see these troops — not even the game."}</p>
+      </div>
+      <div class="detail-side">
+        <div class="stats big">
+          <div><b>${a.streak}</b>streak</div>
+          <div><b>${a.defenses}</b>held</div>
+          <div><b>${a.falls}</b>fell</div>
+          <div><b>${a.bestStreak}</b>best</div>
         </div>
-        <div id="report-${b.id}"></div>`,
-      )
-      .join("")}
+        <div class="actions col">${actions}</div>
+        ${
+          !mine && a.active && !attacked
+            ? `<p class="muted small">Win 4 of 6 points. One random front is the High Ground and counts double. Ties go to the defender.${a.streak ? ` Breaking this streak pays <b>${3 + a.streak}</b> points.` : ""}</p>`
+            : ""
+        }
+      </div>
+    </div>
+    <h3 class="detail-sub">${mine ? "🔐 Battle history & private war reports" : "Battle history"}</h3>
+    ${
+      history.length
+        ? `<div class="history">${history
+            .map(
+              (b) => `<div class="report-row">
+          <span>#${b.id} · ${who(b.attacker)} · ${
+            b.resolved ? (b.attackerWon ? `<span class="loss">fell</span>` : `<span class="win">held</span>`) : `<span class="cipher">in the fog</span>`
+          }${b.resolved ? ` · ⛰ ${FRONTS[b.highGround]}` : ""}</span>
+          <span class="row-actions">
+            ${mine ? `<button class="btn small" data-act="report" data-id="${b.id}">Read report</button>` : ""}
+            ${b.resolved ? `<button class="btn small ghost" data-act="view" data-id="${b.id}">Replay</button>` : `<button class="btn small ghost" data-act="resolve" data-id="${b.id}">Reveal verdict</button>`}
+          </span>
+        </div>
+        <div class="report-slot" id="report-${b.id}"></div>`,
+            )
+            .join("")}</div>
+          ${mine ? `<p class="muted small">War reports show which fronts each attacker took. Only you can decrypt them; the attacker learns nothing but win or lose.</p>` : ""}`
+        : `<p class="muted small">No attacks yet.</p>`
+    }
   </div>`;
+  document.body.appendChild(backdrop);
+  const close = () => backdrop.remove();
+  backdrop.addEventListener("click", (e) => {
+    if (e.target === backdrop) close();
+  });
+  backdrop.querySelector("[data-close]")!.addEventListener("click", close);
+  backdrop.querySelectorAll<HTMLButtonElement>("[data-act]").forEach((b) =>
+    b.addEventListener("click", () => {
+      const act = b.dataset.act!;
+      if (act === "attack" || act === "retire" || act === "view" || act === "resolve") close();
+      handle(act, Number(b.dataset.id), b);
+    }),
+  );
 }
 
 function arenaView() {
@@ -453,28 +618,31 @@ function battlesView() {
 }
 
 function leaderboardView() {
-  if (!state.players.length) return `<div class="empty">No players yet.</div>`;
+  const list = state.players.filter((p) => nameOf(p.address)).slice(0, 20);
   return `
-  <div class="card">
-  <table>
-    <thead><tr><th>#</th><th>Player</th><th>Rank</th><th>Points</th><th>Attacks won</th><th>Attacks lost</th></tr></thead>
-    <tbody>
-    ${state.players
-      .map(
-        (p, i) => `<tr>
-        <td class="mono rank">${["🥇", "🥈", "🥉"][i] ?? i + 1}</td>
-        <td>${who(p.address)}</td>
-        <td><span class="rank-name">${rankOf(p.points).name}</span></td>
-        <td><b>${p.points}</b></td>
-        <td>${p.wins}</td>
-        <td>${p.losses}</td>
-      </tr>`,
-      )
-      .join("")}
-    </tbody>
-  </table>
-  </div>
-  <p class="muted" style="font-size:13px;margin-top:12px">Ranks: ${["Recruit 0", "Private 1", "Corporal 3", "Sergeant 6", "Lieutenant 10", "Captain 15", "Major 22", "Colonel 30", "General 40"].join(" · ")} points.</p>`;
+  <div class="card board">
+    <div class="board-head"><h2>🏆 Leaderboard</h2><span class="muted">top 20</span></div>
+    ${
+      list.length
+        ? `<ol class="board-list">
+      ${list
+        .map(
+          (p, i) => `<li class="${same(p.address, state.account) ? "me" : ""}">
+            <span class="pos">${["🥇", "🥈", "🥉"][i] ?? i + 1}</span>
+            <span class="pl">${who(p.address)}<small>${rankOf(p.points).name} · ${p.wins}W ${p.losses}L</small></span>
+            <b class="pts">${p.points}</b>
+          </li>`,
+        )
+        .join("")}
+    </ol>`
+        : `<p class="muted" style="font-size:13px">No players yet. Choose a name and post the first defense.</p>`
+    }
+    <details class="ranks-legend"><summary>Ranks</summary>
+      ${["Recruit 0", "Private 1", "Corporal 3", "Sergeant 6", "Lieutenant 10", "Captain 15", "Major 22", "Colonel 30", "General 40"]
+        .map((r, i) => `<div>${rankBadge([0, 1, 3, 6, 10, 15, 22, 30, 40][i], 16)} ${r} pts</div>`)
+        .join("")}
+    </details>
+  </div>`;
 }
 
 function secretTable() {
@@ -521,8 +689,21 @@ function bind() {
     }),
   );
   app.querySelectorAll<HTMLButtonElement>("[data-act]").forEach((b) =>
-    b.addEventListener("click", () => handle(b.dataset.act!, Number(b.dataset.id), b)),
+    b.addEventListener("click", (e) => {
+      e.stopPropagation();
+      handle(b.dataset.act!, Number(b.dataset.id), b);
+    }),
   );
+  app.querySelectorAll<HTMLElement>("[data-open-army]").forEach((card) => {
+    const open = () => openArmyDetail(Number(card.dataset.openArmy));
+    card.addEventListener("click", open);
+    card.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" || e.key === " ") {
+        e.preventDefault();
+        open();
+      }
+    });
+  });
 
   const walletBtn = app.querySelector<HTMLButtonElement>("[data-wallet]");
   const menu = app.querySelector<HTMLDivElement>(".wallet-menu");
@@ -541,6 +722,7 @@ function bind() {
       }
     });
     menu.querySelector('[data-wmenu="disconnect"]')!.addEventListener("click", disconnect);
+    menu.querySelector('[data-wmenu="name"]')!.addEventListener("click", () => openNameModal());
   }
 }
 
@@ -570,6 +752,10 @@ async function handle(act: string, id: number, btn: HTMLButtonElement) {
     }
     if (!state.signer) await connect();
     if (!state.signer) return;
+    if ((act === "post" || act === "attack") && !nameOf(state.account)) {
+      return openNameModal(() => handle(act, id, btn));
+    }
+    if (act === "post" && state.postsLeft <= 0) return toast(ERRORS.DailyLimit);
     if (act === "post") return openBuilder({ mode: "post" });
     if (act === "attack") return openBuilder({ mode: "attack", armyId: id });
     if (act === "resolve") return await resolveFlow(id);
@@ -602,7 +788,7 @@ async function readReport(battleId: number, btn: HTMLButtonElement) {
   const fell = status.filter((x) => x === "fell");
   const box = document.getElementById(`report-${battleId}`)!;
   box.innerHTML = `
-    ${battleMap({ id: `rep-${battleId}`, troops, status, highGround: b.resolved ? b.highGround : null, className: "card-map" })}
+    ${battleMap({ id: `rep-${battleId}`, troops, status, highGround: b.resolved ? b.highGround : null, className: "report-map" })}
     <p class="muted" style="font-size:12px">${
       mask & 32 ? "" : "⚠ The attacker's army did not total 100 — it lost automatically. "
     }The attacker out-numbered you on ${fell.length} front${fell.length === 1 ? "" : "s"}${
@@ -622,7 +808,7 @@ async function revealMine(id: number, btn: HTMLButtonElement) {
   const valid = Boolean(values[5]);
   const box = document.getElementById(`reveal-${id}`)!;
   box.innerHTML = `
-    ${battleMap({ id: `mine-${id}`, troops, className: "card-map" })}
+    ${battleMap({ id: `mine-${id}`, troops })}
     <p class="muted" style="font-size:12px">${valid ? "Valid army (totals 100). Visible only to you." : "⚠ This army does not total 100 and will lose every battle."}</p>`;
   btn.textContent = "Decrypted for you";
 }
@@ -651,7 +837,7 @@ function openBuilder(opts: BuilderOpts) {
       <p class="muted" style="margin:0">${
         target
           ? `Their army is encrypted. Streak: <b>${target.streak}</b>. Win 4 of 6 points — one random front counts double, ties go to them.`
-          : "Your army waits in the arena and fights anyone who attacks it, even while you're offline."
+          : `Your army waits in the arena and fights anyone who attacks it, even while you're offline. <span class="posts-left">${state.postsLeft} of 3 defenses left today</span>`
       }</p>
       ${
         target
@@ -792,10 +978,15 @@ async function postFlow(backdrop: HTMLElement, name: string, troops: number[]) {
     p.next();
     await tx.wait();
     backdrop.remove();
-    toast("Your army is in the arena. Nobody can see its troops.");
     await loadAll();
     state.tab = "mine";
     render();
+    const left = state.postsLeft;
+    toast(
+      left > 0
+        ? `Defense posted · you can post ${left} more ${left === 1 ? "army" : "armies"} today`
+        : "Defense posted · that was your last one for today (resets 00:00 UTC)",
+    );
   } catch (e) {
     p.fail(e);
   }
@@ -954,7 +1145,7 @@ function showVerdict(backdrop: HTMLElement, battleId: number) {
 // ---------------------------------------------------------------------------
 
 function renderDeploy() {
-  const deployed = localStorage.getItem("fof2:deployed") ?? "";
+  const deployed = localStorage.getItem("fof3:deployed") ?? "";
   app.innerHTML = `
   <div class="wrap">
     ${header()}
@@ -990,7 +1181,7 @@ function renderDeploy() {
       const contract = await factory.deploy();
       status.textContent = "Waiting for Sepolia to include it…";
       await contract.waitForDeployment();
-      localStorage.setItem("fof2:deployed", await contract.getAddress());
+      localStorage.setItem("fof3:deployed", await contract.getAddress());
       renderDeploy();
     } catch (e) {
       status.textContent = friendlyError(e);

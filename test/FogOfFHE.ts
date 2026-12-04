@@ -2,6 +2,7 @@ import { HardhatEthersSigner } from "@nomicfoundation/hardhat-ethers/signers";
 import { ethers, fhevm } from "hardhat";
 import { FhevmType } from "@fhevm/hardhat-plugin";
 import { expect } from "chai";
+import { time } from "@nomicfoundation/hardhat-network-helpers";
 import { FogOfFHE, FogOfFHE__factory } from "../types";
 
 type Army = [number, number, number, number, number];
@@ -26,6 +27,10 @@ describe("FogOfFHE", function () {
     const factory = (await ethers.getContractFactory("FogOfFHE")) as FogOfFHE__factory;
     game = (await factory.connect(deployer).deploy()) as FogOfFHE;
     address = await game.getAddress();
+    await game.connect(deployer).setName("Deployer");
+    await game.connect(alice).setName("Alice");
+    await game.connect(bob).setName("Bob");
+    await game.connect(carol).setName("Carol");
   });
 
   async function encryptArmy(signer: HardhatEthersSigner, army: Army) {
@@ -97,6 +102,61 @@ describe("FogOfFHE", function () {
       expect((await game.getArmy(id)).active).to.eq(false);
       const { handles, proof } = await encryptArmy(bob, [20, 20, 20, 20, 20]);
       await expect(game.connect(bob).attack(id, handles, proof)).to.be.revertedWithCustomError(game, "ArmyInactive");
+    });
+  });
+
+  describe("names", function () {
+    it("stores a public name per player", async function () {
+      expect(await game.nameOf(alice.address)).to.eq("Alice");
+    });
+
+    it("keeps names unique, case-insensitive, and frees a name on rename", async function () {
+      await expect(game.connect(bob).setName("aLiCe")).to.be.revertedWithCustomError(game, "NameTaken");
+      await game.connect(alice).setName("Queen Alice");
+      expect(await game.isNameAvailable("alice", bob.address)).to.eq(true);
+      await game.connect(bob).setName("alice");
+      expect(await game.nameOf(bob.address)).to.eq("alice");
+      // re-setting your own name in another case is fine
+      await game.connect(bob).setName("ALICE");
+    });
+
+    it("rejects malformed names", async function () {
+      for (const bad of ["ab", "x".repeat(17), "bad<name>", "émoji"]) {
+        await expect(game.connect(alice).setName(bad)).to.be.revertedWithCustomError(game, "InvalidName");
+      }
+      expect(await game.isNameAvailable("ok_name-1", alice.address)).to.eq(true);
+      expect(await game.isNameAvailable("no!", alice.address)).to.eq(false);
+    });
+
+    it("requires a name to post or attack", async function () {
+      const [, , , , dave] = await ethers.getSigners();
+      const { handles, proof } = await encryptArmy(dave, [20, 20, 20, 20, 20]);
+      await expect(game.connect(dave).postArmy("Nameless", handles, proof)).to.be.revertedWithCustomError(
+        game,
+        "NoName",
+      );
+      const id = await post(alice, [20, 20, 20, 20, 20]);
+      const enc = await encryptArmy(dave, [20, 20, 20, 20, 20]);
+      await expect(game.connect(dave).attack(id, enc.handles, enc.proof)).to.be.revertedWithCustomError(game, "NoName");
+    });
+  });
+
+  describe("daily limit", function () {
+    it("allows 3 defenses per UTC day and resets the next day", async function () {
+      expect(await game.postsLeftToday(alice.address)).to.eq(3);
+      await post(alice, [20, 20, 20, 20, 20], "One");
+      await post(alice, [20, 20, 20, 20, 20], "Two");
+      expect(await game.postsLeftToday(alice.address)).to.eq(1);
+      await post(alice, [20, 20, 20, 20, 20], "Three");
+      expect(await game.postsLeftToday(alice.address)).to.eq(0);
+      const { handles, proof } = await encryptArmy(alice, [20, 20, 20, 20, 20]);
+      await expect(game.connect(alice).postArmy("Four", handles, proof)).to.be.revertedWithCustomError(
+        game,
+        "DailyLimit",
+      );
+      await time.increase(24 * 60 * 60);
+      expect(await game.postsLeftToday(alice.address)).to.eq(3);
+      await post(alice, [20, 20, 20, 20, 20], "Four");
     });
   });
 

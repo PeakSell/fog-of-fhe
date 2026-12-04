@@ -7,7 +7,7 @@ Fog of FHE is an asynchronous [Colonel Blotto](https://en.wikipedia.org/wiki/Blo
 Built on the [Zama Protocol](https://www.zama.org) (FHEVM) for the Zama Developer Program Mainnet Season 5 — *Confidential Gaming*.
 
 - 🎮 **Play:** https://peaksell.github.io/fog-of-fhe/
-- 📜 **Contract (Sepolia, verified):** [`0x9afE7d15cB900a4D83F32CB250789589D611BAbD`](https://sepolia.etherscan.io/address/0x9afE7d15cB900a4D83F32CB250789589D611BAbD#code)
+- 📜 **Contract (Sepolia, verified):** `<address>`
 - 🎬 **Video:** `<link>`
 
 ---
@@ -24,7 +24,9 @@ In Fog of FHE:
 4. **Win fronts** by having *strictly* more troops. **Ties go to the defender.**
 5. **High Ground:** every battle, one front is drawn at random and counts **double**. There are 6 points; the attacker needs **4** to win.
 6. **Points:** breaking an army's streak pays **3 + the length of its streak**. Every successful defense pays its owner **1**. Points earn ranks, from Recruit to General.
-7. **War reports:** after every attack, the defender — and only the defender — can decrypt which fronts the attacker took, and adapt their next defense.
+7. **Commander names:** players pick a unique public name (3–16 chars). The game shows names everywhere and never displays wallet addresses.
+8. **Daily limit:** each player can post up to **3 defenses per UTC day**, enforced by the contract.
+9. **War reports:** after every attack, the defender — and only the defender — can decrypt which fronts the attacker took, and adapt their next defense.
 
 ## Why this game cannot exist without FHE
 
@@ -82,7 +84,7 @@ Key design choices:
 
 ```
 contracts/FogOfFHE.sol   the game contract
-test/FogOfFHE.ts         17 tests on the local FHEVM mock
+test/FogOfFHE.ts         22 tests on the local FHEVM mock
 deploy/deploy.ts            hardhat-deploy script
 frontend/                   web app (Vite + TypeScript + ethers + @zama-fhe/relayer-sdk)
 docs/                       built web app, served by GitHub Pages
@@ -114,6 +116,13 @@ FogOfFHE
     ✔ flags an army that does not add up to 100 as invalid (encrypted)
     ✔ rejects empty and too long names
     ✔ lets only the owner retire an army
+  names
+    ✔ stores a public name per player
+    ✔ keeps names unique, case-insensitive, and frees a name on rename
+    ✔ rejects malformed names
+    ✔ requires a name to post or attack
+  daily limit
+    ✔ allows 3 defenses per UTC day and resets the next day
   battles
     ✔ an invalid defender always falls
     ✔ ties go to the defender
@@ -128,7 +137,7 @@ FogOfFHE
     ✔ flags an invalid attacker in the war report
     ✔ never makes troop counts publicly decryptable
 
-17 passing
+22 passing
 ```
 
 ## Limitations and next steps

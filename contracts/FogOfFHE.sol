@@ -23,10 +23,14 @@ import {ZamaEthereumConfig} from "@fhevm/solidity/config/ZamaConfig.sol";
 ///    the attacker took. Attacking armies are single-use, so this leaks nothing about any
 ///    army that will fight again, while the attacker learns nothing beyond win/lose.
 ///  - Each address may attack a given army only once, to limit probing.
+///  - Players pick a unique public name; each may post at most 3 defenses per UTC day.
 contract FogOfFHE is ZamaEthereumConfig {
     uint8 public constant FRONTS = 5;
     uint16 public constant TOTAL_TROOPS = 100;
     uint8 public constant POINTS_TO_WIN = 4; // out of 6 (5 fronts, one counts double)
+    uint8 public constant MAX_POSTS_PER_DAY = 3; // per address, per UTC day
+    uint256 public constant MIN_NAME = 3;
+    uint256 public constant MAX_NAME = 16;
 
     struct Army {
         address owner;
@@ -64,6 +68,12 @@ contract FogOfFHE is ZamaEthereumConfig {
     address[] private _players;
     mapping(address => bool) private _isPlayer;
 
+    /// @notice Public display name of each player (the UI shows names, never addresses).
+    mapping(address => string) public nameOf;
+    mapping(bytes32 => address) private _nameOwner; // keccak(lowercase name) => owner
+    mapping(address => mapping(uint256 => uint8)) private _postsOnDay; // owner => UTC day => count
+
+    event NameSet(address indexed player, string name);
     event ArmyPosted(uint256 indexed armyId, address indexed owner, string name);
     event ArmyRetired(uint256 indexed armyId);
     event BattleStarted(uint256 indexed battleId, uint256 indexed armyId, address indexed attacker);
@@ -84,6 +94,49 @@ contract FogOfFHE is ZamaEthereumConfig {
     error NotOwner();
     error UnknownBattle();
     error AlreadyResolved();
+    error NoName();
+    error InvalidName();
+    error NameTaken();
+    error DailyLimit();
+
+    modifier named() {
+        if (bytes(nameOf[msg.sender]).length == 0) revert NoName();
+        _;
+    }
+
+    // ---------------------------------------------------------------------
+    // Names
+    // ---------------------------------------------------------------------
+
+    /// @notice Choose (or change) your public name. 3-16 chars: letters, digits, space, _ and -.
+    ///         Names are unique, case-insensitive.
+    function setName(string calldata name) external {
+        bytes32 key = _nameKey(name);
+        address holder = _nameOwner[key];
+        if (holder != address(0) && holder != msg.sender) revert NameTaken();
+
+        string memory old = nameOf[msg.sender];
+        if (bytes(old).length != 0) delete _nameOwner[_nameKey(old)];
+
+        _nameOwner[key] = msg.sender;
+        nameOf[msg.sender] = name;
+        _registerPlayer(msg.sender);
+        emit NameSet(msg.sender, name);
+    }
+
+    /// @notice True if nobody else holds this name (case-insensitive) and it is well formed.
+    function isNameAvailable(string calldata name, address forPlayer) external view returns (bool) {
+        bytes memory b = bytes(name);
+        if (b.length < MIN_NAME || b.length > MAX_NAME) return false;
+        for (uint256 i = 0; i < b.length; i++) if (!_nameChar(b[i])) return false;
+        address holder = _nameOwner[_lowerHash(b)];
+        return holder == address(0) || holder == forPlayer;
+    }
+
+    /// @notice How many more defenses `player` may post today (UTC).
+    function postsLeftToday(address player) external view returns (uint8) {
+        return MAX_POSTS_PER_DAY - _postsOnDay[player][block.timestamp / 1 days];
+    }
 
     // ---------------------------------------------------------------------
     // Posting a defense
@@ -94,8 +147,11 @@ contract FogOfFHE is ZamaEthereumConfig {
         string calldata name,
         externalEuint8[5] calldata troops,
         bytes calldata inputProof
-    ) external returns (uint256 armyId) {
+    ) external named returns (uint256 armyId) {
         if (bytes(name).length == 0 || bytes(name).length > 24) revert NameLength();
+        uint256 day = block.timestamp / 1 days;
+        if (_postsOnDay[msg.sender][day] >= MAX_POSTS_PER_DAY) revert DailyLimit();
+        _postsOnDay[msg.sender][day] += 1;
 
         armyId = _armies.length;
         _armies.push(
@@ -146,7 +202,7 @@ contract FogOfFHE is ZamaEthereumConfig {
         uint256 armyId,
         externalEuint8[5] calldata troops,
         bytes calldata inputProof
-    ) external returns (uint256 battleId) {
+    ) external named returns (uint256 battleId) {
         if (armyId >= _armies.length) revert UnknownArmy();
         Army storage def = _armies[armyId];
         if (!def.active) revert ArmyInactive();
@@ -326,6 +382,32 @@ contract FogOfFHE is ZamaEthereumConfig {
             sum = FHE.add(sum, FHE.asEuint16(t[i]));
         }
         return FHE.eq(sum, TOTAL_TROOPS);
+    }
+
+    function _nameKey(string memory name) private pure returns (bytes32) {
+        bytes memory b = bytes(name);
+        if (b.length < MIN_NAME || b.length > MAX_NAME) revert InvalidName();
+        for (uint256 i = 0; i < b.length; i++) if (!_nameChar(b[i])) revert InvalidName();
+        return _lowerHash(b);
+    }
+
+    function _nameChar(bytes1 c) private pure returns (bool) {
+        return
+            (c >= "a" && c <= "z") ||
+            (c >= "A" && c <= "Z") ||
+            (c >= "0" && c <= "9") ||
+            c == " " ||
+            c == "_" ||
+            c == "-";
+    }
+
+    function _lowerHash(bytes memory b) private pure returns (bytes32) {
+        bytes memory l = new bytes(b.length);
+        for (uint256 i = 0; i < b.length; i++) {
+            bytes1 c = b[i];
+            l[i] = (c >= "A" && c <= "Z") ? bytes1(uint8(c) + 32) : c;
+        }
+        return keccak256(l);
     }
 
     function _registerPlayer(address p) private {

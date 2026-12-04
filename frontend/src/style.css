@@ -307,3 +307,69 @@ footer { margin-top: 50px; color: var(--muted); font-size: 13px; border-top: 1px
 .reports { margin-top: 14px; border-top: 1px dashed var(--line); padding-top: 10px; font-size: 13px; }
 .reports-title { font-weight: 700; margin-bottom: 6px; }
 .report-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 6px 0; }
+
+/* ===================== Layout with leaderboard sidebar ===================== */
+.wrap { max-width: 1240px; }
+.layout { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 22px; align-items: start; }
+.sidebar { position: sticky; top: 16px; }
+.board { padding: 14px; }
+.board-head { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 8px; }
+.board-head h2 { margin: 0; font-size: 17px; }
+.board-list { list-style: none; margin: 0; padding: 0; max-height: 62vh; overflow: auto; }
+.board-list li { display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; align-items: center; gap: 6px; padding: 8px 4px; border-bottom: 1px solid var(--line); }
+.board-list li.me { background: rgba(217, 164, 65, .07); border-radius: 6px; }
+.board-list .pos { text-align: center; font-family: var(--mono); font-size: 13px; }
+.board-list .pl { display: grid; min-width: 0; }
+.board-list .pl .who { min-width: 0; }
+.board-list .pl .pname { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.board-list .pl small { color: var(--muted); font-size: 11px; margin-left: 24px; }
+.board-list .pts { font-family: var(--mono); color: var(--brass); }
+.ranks-legend { margin-top: 10px; font-size: 12px; color: var(--muted); }
+.ranks-legend summary { cursor: pointer; }
+.ranks-legend div { display: flex; align-items: center; gap: 6px; padding: 3px 0; }
+.pname { color: var(--text); }
+.who .you { color: var(--brass); font-size: 10px; text-transform: uppercase; font-weight: 700; letter-spacing: .05em; }
+
+/* Clickable army cards */
+.army-card { cursor: pointer; position: relative; }
+.army-card:focus-visible { outline: 2px solid var(--brass); outline-offset: 2px; }
+.army-card .actions { align-items: center; }
+.army-card .expand { margin-left: auto; color: var(--muted); font-size: 18px; transition: color .15s, transform .15s; }
+.army-card:hover .expand { color: var(--brass); transform: scale(1.2); }
+.small { font-size: 12px; }
+.center { text-align: center; }
+
+/* Detail modal */
+.modal.detail { position: relative; width: min(1000px, 100%); }
+.close-x { position: absolute; top: 14px; right: 14px; background: var(--panel-2); border: 1px solid var(--line); color: var(--text); width: 34px; height: 34px; border-radius: 8px; }
+.close-x:hover { border-color: var(--brass); }
+.detail-head { display: flex; gap: 16px; align-items: center; margin-bottom: 16px; padding-right: 40px; }
+.detail-head h2 { margin: 0 0 4px; }
+.detail-body { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); gap: 20px; align-items: start; }
+.detail-map .map { box-shadow: 0 0 0 1px var(--line); }
+.stats.big { margin-top: 0; }
+.stats.big b { font-size: 28px; }
+.actions.col { display: grid; gap: 8px; margin: 12px 0; }
+.detail-sub { margin: 22px 0 8px; font-size: 16px; }
+.history .report-row { border-bottom: 1px solid var(--line); padding: 10px 0; flex-wrap: wrap; }
+.row-actions { display: flex; gap: 6px; }
+.report-slot:not(:empty) { padding: 12px 0; display: grid; grid-template-columns: minmax(0, 1fr); max-width: 620px; }
+.report-map { margin-top: 4px; }
+
+/* Name modal */
+.name-modal { max-width: 480px; text-align: left; }
+.name-emblem { margin-bottom: 6px; }
+.name-hint { min-height: 16px; }
+.posts-left { display: inline-block; margin-left: 6px; font-size: 12px; color: var(--brass); border: 1px solid var(--brass-dim); border-radius: 999px; padding: 1px 8px; }
+.wm-addr { font-family: var(--mono); font-size: 11px; color: var(--muted); padding: 8px 10px 6px; border-bottom: 1px solid var(--line); margin-bottom: 4px; }
+
+/* Subtle, self-dismissing toast */
+.toast { font-size: 13px; color: var(--text); background: rgba(28, 35, 42, .95); backdrop-filter: blur(6px); animation: toast-in .25s ease-out; transition: opacity .5s, transform .5s; }
+.toast.out { opacity: 0; transform: translate(-50%, 8px); }
+@keyframes toast-in { from { opacity: 0; transform: translate(-50%, 8px); } }
+
+@media (max-width: 980px) {
+  .layout { grid-template-columns: 1fr; }
+  .sidebar { position: static; }
+  .detail-body { grid-template-columns: 1fr; }
+}
