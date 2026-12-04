@@ -1,6 +1,6 @@
 // After deploying, paste the contract address here and rebuild.
 // While it is empty, the app shows the one-click deploy screen.
-export const CONTRACT_ADDRESS = "";
+export const CONTRACT_ADDRESS = "0x770DAc6B7F9DA4A1f6Fc50387d9988c661452C74";
 
 export const SEPOLIA_CHAIN_ID = 11155111;
 export const SEPOLIA_HEX = "0xaa36a7";

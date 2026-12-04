@@ -7,7 +7,7 @@ Fog of FHE is an asynchronous [Colonel Blotto](https://en.wikipedia.org/wiki/Blo
 Built on the [Zama Protocol](https://www.zama.org) (FHEVM) for the Zama Developer Program Mainnet Season 5 — *Confidential Gaming*.
 
 - 🎮 **Play:** `https://<your-github-name>.github.io/fog-of-fhe/`
-- 📜 **Contract (Sepolia):** `<address>` — [Etherscan](https://sepolia.etherscan.io/address/<address>)
+- 📜 **Contract (Sepolia):** [`0x770DAc6B7F9DA4A1f6Fc50387d9988c661452C74`](https://sepolia.etherscan.io/address/0x770DAc6B7F9DA4A1f6Fc50387d9988c661452C74)
 - 🎬 **Video:** `<link>`
 
 ---
