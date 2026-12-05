@@ -211,6 +211,8 @@ function friendlyError(e: any): string {
   if (e?.code === "ACTION_REJECTED" || e?.code === 4001) return "You rejected the request in your wallet.";
   const msg = e?.shortMessage || e?.reason || e?.message || String(e);
   for (const k of Object.keys(ERRORS)) if (msg.includes(k)) return ERRORS[k];
+  if (/missing revert data|could not coalesce|network changed|underlying network changed/i.test(msg))
+    return "Your wallet answered from the wrong network. Switch it to Sepolia (in Rabby: Settings → enable Testnets, then pick Sepolia for this site), refresh the page and try again.";
   return msg;
 }
 
@@ -333,8 +335,8 @@ function openNameModal(then?: () => void) {
 }
 
 async function ensureSepolia() {
-  const chainId = await ethereum.request({ method: "eth_chainId" });
-  if (chainId === SEPOLIA_HEX) return;
+  const chainId = String(await ethereum.request({ method: "eth_chainId" })).toLowerCase();
+  if (chainId === SEPOLIA_HEX.toLowerCase()) return;
   try {
     await ethereum.request({ method: "wallet_switchEthereumChain", params: [{ chainId: SEPOLIA_HEX }] });
   } catch (e: any) {
@@ -1566,6 +1568,7 @@ async function postFlow(backdrop: HTMLElement, name: string, troops: number[], a
     "Waiting for Sepolia to include it",
   ]);
   try {
+    await ensureSepolia();
     const { handles, proof } = await encryptArmy(CONTRACT_ADDRESS, state.account, troops);
     p.next();
     const tx = asBot ? await writeContract().postTrainingArmy(name, handles, proof) : await writeContract().postArmy(name, handles, proof);
@@ -1596,6 +1599,7 @@ async function attackFlow(backdrop: HTMLElement, target: ArmyView, troops: numbe
     "Confirm publishing the verdict in your wallet",
   ]);
   try {
+    await ensureSepolia();
     const { handles, proof } = await encryptArmy(CONTRACT_ADDRESS, state.account, troops);
     p.next();
     const c = writeContract();

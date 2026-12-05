@@ -1,6 +1,8 @@
 import { initSDK, createInstance, SepoliaConfig, type FhevmInstance } from "@zama-fhe/relayer-sdk/web";
 import { getAddress, type Signer } from "ethers";
 
+const SEPOLIA_RPC = "https://ethereum-sepolia-rpc.publicnode.com";
+
 let instancePromise: Promise<FhevmInstance> | null = null;
 
 /** Loads the WASM and connects to the Zama relayer once. */
@@ -8,7 +10,9 @@ export function getFhe(): Promise<FhevmInstance> {
   if (!instancePromise) {
     instancePromise = (async () => {
       await initSDK();
-      return createInstance({ ...SepoliaConfig, network: (window as any).ethereum });
+      // Read Zama's on-chain config straight from a Sepolia RPC, so encryption works no matter
+      // which network or wallet (MetaMask, Rabby…) the browser extension is pointed at.
+      return createInstance({ ...SepoliaConfig, network: SEPOLIA_RPC });
     })();
     instancePromise.catch(() => (instancePromise = null));
   }
