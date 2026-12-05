@@ -375,7 +375,17 @@ footer .tx-link { font-size: 13px; }
 .map .sea { fill: #070b10; }
 .map .sea-grid line { stroke: rgba(143, 176, 232, .06); stroke-width: 1; }
 .map .terrain { filter: saturate(.9) contrast(1.05) brightness(.92); }
-.map .outside { fill: #070b10; opacity: .66; pointer-events: none; }
+.map .walls { pointer-events: none; }
+.map .walls path { fill: none; stroke-linejoin: round; }
+.map .w-shadow { stroke: rgba(0, 0, 0, .55); stroke-width: 11; stroke-linecap: round; transform: translate(1.4px, 2.2px); filter: blur(1.4px); }
+.map .w-merlons { stroke: #6f6556; stroke-width: 9; stroke-dasharray: 2.6 2.2; }
+.map .w-body { stroke: #8d8270; stroke-width: 6; stroke-linecap: round; }
+.map .w-walk { stroke: #b4a88f; stroke-width: 3.4; stroke-linecap: round; }
+.map .w-joints { stroke: rgba(48, 40, 30, .55); stroke-width: 3.4; stroke-dasharray: .5 4.3; }
+.map .tower .t-shadow { fill: rgba(0, 0, 0, .5); filter: blur(1.2px); }
+.map .tower .t-body { fill: #8d8270; stroke: #4c4438; stroke-width: .8; }
+.map .tower .t-roof { fill: #6a604f; stroke: #c2b69c; stroke-width: .6; }
+.map .tower .t-merlon { fill: #b4a88f; stroke: #4c4438; stroke-width: .5; }
 .map .tint { fill: #0b1015; opacity: .06; }
 .map .contours ellipse { fill: none; stroke: rgba(229, 231, 235, .06); stroke-width: .6; }
 .map .river-shine { stroke-dasharray: 10 14; animation: river 6s linear infinite; }
@@ -387,7 +397,7 @@ footer .tx-link { font-size: 13px; }
 .map .troop-num { fill: var(--gold); font: 700 26px var(--head); text-anchor: middle; pointer-events: none; }
 .map .pip { fill: var(--gold); opacity: 0; animation: pip-in .25s forwards; }
 @keyframes pip-in { to { opacity: .9; } }
-.map .edge { fill: none; stroke: rgba(229, 231, 235, .55); stroke-width: 1.3; stroke-linejoin: round; pointer-events: none; filter: drop-shadow(0 0 1.5px rgba(0, 0, 0, .9)); }
+.map .edge { fill: none; stroke: transparent; stroke-width: 1.3; stroke-linejoin: round; pointer-events: none; filter: drop-shadow(0 0 1.5px rgba(0, 0, 0, .9)); }
 .map .region.clickable { cursor: pointer; }
 .map .region.clickable:hover .edge { stroke: var(--gold); stroke-width: 2.4; }
 .map .region.selected .edge { stroke: var(--gold); stroke-width: 3; }

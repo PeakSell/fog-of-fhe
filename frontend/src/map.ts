@@ -34,12 +34,65 @@ interface Region {
   terrain: string;
 }
 
+// Theatre layout: a central plain framed by four sectors that run out to the
+// map edges, separated by hand-drawn front lines (shared, so borders match).
+type Pt = [number, number];
+const TL: Pt = [154, 112], TR: Pt = [326, 105], BR: Pt = [337, 252], BL: Pt = [144, 256];
+const OTL: Pt = [-8, -8], OTR: Pt = [488, -8], OBR: Pt = [488, 368], OBL: Pt = [-8, 368];
+
+/** A slightly wavering line from a to b (deterministic, so it never changes). */
+function wobble(a: Pt, b: Pt, seed: number, amp = 3.2, steps = 14): Pt[] {
+  const r = rngLine(seed);
+  const dx = b[0] - a[0], dy = b[1] - a[1];
+  const len = Math.hypot(dx, dy) || 1;
+  const nx = -dy / len, ny = dx / len;
+  const bow = (r() - 0.5) * amp * 2.2;
+  const pts: Pt[] = [a];
+  for (let k = 1; k < steps; k++) {
+    const t = k / steps;
+    const off = Math.sin(t * Math.PI) * bow + (r() - 0.5) * amp;
+    pts.push([+(a[0] + dx * t + nx * off).toFixed(1), +(a[1] + dy * t + ny * off).toFixed(1)]);
+  }
+  pts.push(b);
+  return pts;
+}
+function rngLine(seed: number) {
+  let x = seed * 9301 + 49297;
+  return () => ((x = (x * 9301 + 49297) % 233280) / 233280);
+}
+const L_TL = wobble(TL, OTL, 11), L_TR = wobble(TR, OTR, 23), L_BR = wobble(BR, OBR, 37), L_BL = wobble(BL, OBL, 41);
+const C_T = wobble(TL, TR, 53, 2.6), C_R = wobble(TR, BR, 67, 2.6), C_B = wobble(BR, BL, 71, 2.6), C_L = wobble(BL, TL, 83, 2.6);
+const rev = (l: Pt[]) => [...l].reverse();
+const poly = (...lines: Pt[][]) => {
+  const pts = lines.flatMap((l, i) => (i === 0 ? l : l.slice(1)));
+  return "M" + pts.map((p) => p.join(",")).join(" L") + " Z";
+};
+const line = (l: Pt[]) => "M" + l.map((p) => p.join(",")).join(" L");
+/** The drawn front lines (only the inner borders, never the map frame). */
+const FRONT_LINES = [L_TL, L_TR, L_BR, L_BL, C_T, C_R, C_B, C_L].map(line);
+
+/** Watchtowers at the wall junctions and along the long outer walls. */
+const at = (l: Pt[], t: number) => l[Math.round((l.length - 1) * t)];
+const TOWERS: Pt[] = [TL, TR, BR, BL, at(L_TL, 0.55), at(L_TR, 0.55), at(L_BR, 0.55), at(L_BL, 0.55)];
+function tower(x: number, y: number, k: number) {
+  const big = k < 4;
+  const h = big ? 8 : 6;
+  const m = big ? 3.2 : 2.6;
+  const merl = [-1, 1].flatMap((sx) => [-1, 1].map((sy) => `<rect x="${sx * h - (sx > 0 ? m : 0) + (sx < 0 ? -0.6 : 0.6)}" y="${sy * h - (sy > 0 ? m : 0) + (sy < 0 ? -0.6 : 0.6)}" width="${m}" height="${m}" class="t-merlon"/>`));
+  return `<g class="tower" transform="translate(${x},${y}) rotate(${(k * 17) % 12 - 6})">
+      <rect x="${-h - 1.5}" y="${-h + 1}" width="${2 * h + 3}" height="${2 * h + 3}" rx="1" class="t-shadow"/>
+      <rect x="${-h}" y="${-h}" width="${2 * h}" height="${2 * h}" rx=".8" class="t-body"/>
+      <rect x="${-h + 2.4}" y="${-h + 2.4}" width="${2 * h - 4.8}" height="${2 * h - 4.8}" class="t-roof"/>
+      ${merl.join("")}
+    </g>`;
+}
+
 const REGIONS: Region[] = [
-  { path: "M150,18 L205,8 L262,16 L330,10 L336,58 L326,112 L262,120 L212,114 L158,118 L146,66 Z", cx: 240, cy: 64, grid: "GRID N-07 · 41°12′", terrain: "Snow peaks" },
-  { path: "M340,104 L398,96 L462,110 L470,172 L460,246 L404,256 L344,248 L334,190 Z", cx: 402, cy: 176, grid: "GRID E-12 · 28°58′", terrain: "Rock hills" },
-  { path: "M162,126 L214,120 L264,128 L326,120 L334,184 L328,242 L270,236 L214,244 L160,238 L154,182 Z", cx: 244, cy: 182, grid: "GRID C-00 · 40°00′", terrain: "Open plain" },
-  { path: "M18,112 L84,98 L146,108 L150,178 L140,250 L80,258 L22,246 L12,180 Z", cx: 80, cy: 178, grid: "GRID W-03 · 27°41′", terrain: "Deep forest" },
-  { path: "M158,248 L216,252 L270,244 L324,252 L332,300 L324,350 L262,344 L208,352 L150,346 L146,296 Z", cx: 240, cy: 298, grid: "GRID S-19 · 38°27′", terrain: "River marsh" },
+  { path: poly(rev(L_TL), C_T, L_TR), cx: 240, cy: 50, grid: "GRID N-07 · 41°12′", terrain: "Snow peaks" },
+  { path: poly(rev(L_TR), C_R, L_BR), cx: 410, cy: 180, grid: "GRID E-12 · 28°58′", terrain: "Rock hills" },
+  { path: poly(C_T, C_R, C_B, C_L), cx: 240, cy: 182, grid: "GRID C-00 · 40°00′", terrain: "Open plain" },
+  { path: poly(rev(L_BL), C_L, L_TL), cx: 72, cy: 184, grid: "GRID W-03 · 27°41′", terrain: "Deep forest" },
+  { path: poly(rev(L_BR), C_B, L_BL), cx: 240, cy: 304, grid: "GRID S-19 · 38°27′", terrain: "River marsh" },
 ];
 
 // Deterministic pseudo-random numbers so the terrain looks identical on every render.
@@ -122,7 +175,7 @@ function fogLayer(id: string, i: number, r: Region) {
   // Cycling ciphertext fragments instead of a question mark.
   const words = [0, 1, 2].map((k) => hexWord(i * 31 + k * 7 + id.length));
   return `<g clip-path="url(#${id}-clip-${i})" class="fog">
-      <rect x="${r.cx - 120}" y="${r.cy - 80}" width="240" height="160" class="fog-base"/>
+      <rect x="0" y="0" width="480" height="360" class="fog-base"/>
       <g class="fog-drift d${i % 3}">
         ${blobs
           .map(([dx, dy, rx, ry]) => `<ellipse cx="${r.cx + dx}" cy="${r.cy + dy}" rx="${rx}" ry="${ry}" filter="url(#${id}-blur)"/>`)
@@ -159,8 +212,15 @@ export function battleMap(o: MapOptions) {
     </defs>
     <rect width="480" height="360" class="sea"/>
     <image href="${terrainImg}" x="0" y="0" width="480" height="360" preserveAspectRatio="xMidYMid slice" class="terrain"/>
-    <path d="M0,0H480V360H0Z ${REGIONS.map((r) => r.path).join(" ")}" fill-rule="evenodd" class="outside"/>
     <g class="sea-grid">${Array.from({ length: 11 }, (_, k) => `<line x1="${k * 48}" y1="0" x2="${k * 48}" y2="360"/>`).join("")}${Array.from({ length: 8 }, (_, k) => `<line x1="0" y1="${k * 48}" x2="480" y2="${k * 48}"/>`).join("")}</g>
+    <g class="walls">
+      ${FRONT_LINES.map((d) => `<path d="${d}" class="w-shadow"/>`).join("")}
+      ${FRONT_LINES.map((d) => `<path d="${d}" class="w-merlons"/>`).join("")}
+      ${FRONT_LINES.map((d) => `<path d="${d}" class="w-body"/>`).join("")}
+      ${FRONT_LINES.map((d) => `<path d="${d}" class="w-walk"/>`).join("")}
+      ${FRONT_LINES.map((d) => `<path d="${d}" class="w-joints"/>`).join("")}
+      ${TOWERS.map(([x, y], k) => tower(x, y, k)).join("")}
+    </g>
     ${REGIONS.map((r, i) => {
       const t = o.troops?.[i];
       const isHg = o.highGround === i;
@@ -193,7 +253,7 @@ export function battleMap(o: MapOptions) {
             : ""
         }
         ${fog[i] ? fogLayer(o.id, i, r) : ""}
-        ${isHg ? mountain(r.cx + 50, r.cy + 26, hgDelay) : ""}
+        ${isHg ? mountain(r.cx + 97 > 474 ? r.cx - 58 : r.cx + 50, r.cy + 26, hgDelay) : ""}
         ${st ? `<rect x="${r.cx - 22}" y="${r.cy + 30}" width="44" height="14" rx="3" class="st-plate"/><text x="${r.cx}" y="${r.cy + 40}" class="st-label">${st === "fell" ? "FELL" : "HELD"}</text>` : ""}
         <path d="${r.path}" class="edge"/>
         ${clash}
