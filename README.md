@@ -6,8 +6,8 @@ Fog of FHE is an asynchronous [Colonel Blotto](https://en.wikipedia.org/wiki/Blo
 
 Built on the [Zama Protocol](https://www.zama.org) (FHEVM) for the Zama Developer Program Mainnet Season 5 — *Confidential Gaming*.
 
-- 🎮 **Play:** https://peaksell.github.io/fog-of-fhe/
-- 📜 **Contract (Sepolia, verified):** `<address>`
+- 🎮 **Play:** https://fogoffhe.netlify.app/ (mirror: https://peaksell.github.io/fog-of-fhe/)
+- 📜 **Contract (Sepolia, verified):** [`0x7BDf1042a4667F090060CCF9FEa50D00546f53ff`](https://sepolia.etherscan.io/address/0x7BDf1042a4667F090060CCF9FEa50D00546f53ff#code)
 - 🎬 **Video:** `<link>`
 
 ---
@@ -87,7 +87,7 @@ contracts/FogOfFHE.sol   the game contract
 test/FogOfFHE.ts         22 tests on the local FHEVM mock
 deploy/deploy.ts            hardhat-deploy script
 frontend/                   web app (Vite + TypeScript + ethers + @zama-fhe/relayer-sdk)
-docs/                       built web app, served by GitHub Pages
+docs/                       built web app, served by Netlify and GitHub Pages
 ```
 
 ## Run it yourself

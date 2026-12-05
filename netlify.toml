@@ -1,0 +1,4 @@
+# Netlify: serve the prebuilt web app from docs/ (no build step needed)
+[build]
+  publish = "docs"
+  command = ""
