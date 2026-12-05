@@ -7,7 +7,7 @@ Fog of FHE is an asynchronous [Colonel Blotto](https://en.wikipedia.org/wiki/Blo
 Built on the [Zama Protocol](https://www.zama.org) (FHEVM) for the Zama Developer Program Mainnet Season 5 — *Confidential Gaming*.
 
 - 🎮 **Play:** https://fogoffhe.netlify.app/ (mirror: https://peaksell.github.io/fog-of-fhe/)
-- 📜 **Contract (Sepolia, verified):** [`0xA1F89610172C9232304Ba417CD8dC1ce82d8c506`](https://sepolia.etherscan.io/address/0xA1F89610172C9232304Ba417CD8dC1ce82d8c506#code)
+- 📜 **Contract (Sepolia, verified):** `<address>`
 - 🎬 **Video:** `<link>`
 
 ---
@@ -25,7 +25,7 @@ In Fog of FHE:
 5. **High Ground:** every battle, one front is drawn at random and counts **double**. There are 6 points; the attacker needs **4** to win.
 6. **Points:** breaking an army's streak pays **3 + the length of its streak**. Every successful defense pays its owner **1**. Points earn ranks: Recruit 0 · Private 3 · Corporal 10 · Sergeant 25 · Lieutenant 50 · Captain 100 · Major 200 · Colonel 350 · General 500.
 7. **Commander names:** players pick a unique public name (3–16 chars). The game shows names everywhere and never displays wallet addresses.
-8. **Daily limit:** each player can post up to **3 defenses per UTC day**, enforced by the contract.
+8. **Limits:** each player can post up to **3 defenses per UTC day** and keep at most **9 active armies** at once — retire one to make room. Both are enforced by the contract (training bots are exempt).
 9. **Commander profiles & achievements:** every commander has a profile with 13 cosmetic achievements (Common → Legendary), computed in the browser from public on-chain battles and verdicts. Players can hide their profile page (`setProfileHidden`); battles stay public on-chain, as always.
 10. **War reports:** after every attack, the defender — and only the defender — can decrypt which fronts the attacker took, and adapt their next defense.
 11. **Training armies (BOT):** the deployer (`trainer`) can post practice bots with `postTrainingArmy`. They are encrypted and fought exactly like real armies, but battles against them change **no points, streaks or stats** (enforced by the contract), they can be attacked again and again, and they're marked **BOT** in the arena. New players can learn the game without risking anything.
@@ -87,7 +87,7 @@ Key design choices:
 
 ```
 contracts/FogOfFHE.sol   the game contract
-test/FogOfFHE.ts         25 tests on the local FHEVM mock
+test/FogOfFHE.ts         26 tests on the local FHEVM mock
 deploy/deploy.ts            hardhat-deploy script
 frontend/                   web app (Vite + TypeScript + ethers + @zama-fhe/relayer-sdk), hand-drawn SVG map, synthesized sounds
 docs/                       built web app, served by Netlify and GitHub Pages
@@ -128,6 +128,8 @@ FogOfFHE
     ✔ lets a player hide and show their profile
   daily limit
     ✔ allows 3 defenses per UTC day and resets the next day
+  army cap
+    ✔ keeps at most 9 active armies per player; retiring one makes room
   training armies
     ✔ only the trainer (deployer) can post them, with no daily limit
     ✔ battles against bots change no points or stats and can be repeated
@@ -145,7 +147,7 @@ FogOfFHE
     ✔ flags an invalid attacker in the war report
     ✔ never makes troop counts publicly decryptable
 
-25 passing
+26 passing
 ```
 
 ## Limitations and next steps
