@@ -22,8 +22,11 @@ import {ZamaEthereumConfig} from "@fhevm/solidity/config/ZamaConfig.sol";
 ///  - The defender (and only the defender) can decrypt a private war report: which fronts
 ///    the attacker took. Attacking armies are single-use, so this leaks nothing about any
 ///    army that will fight again, while the attacker learns nothing beyond win/lose.
-///  - Each address may attack a given army only once, to limit probing.
+///  - Each address may attack a given real army only once, to limit probing.
 ///  - Players pick a unique public name; each may post at most 3 defenses per UTC day.
+///  - Training armies: the deployer ("trainer") can post practice bots. Battles against them
+///    are fought and revealed exactly like real ones, but change no points, streaks or stats,
+///    and can be repeated as often as a player likes.
 contract FogOfFHE is ZamaEthereumConfig {
     uint8 public constant FRONTS = 5;
     uint16 public constant TOTAL_TROOPS = 100;
@@ -41,6 +44,7 @@ contract FogOfFHE is ZamaEthereumConfig {
         uint32 streak; // current unbeaten defense streak
         uint32 bestStreak;
         uint64 createdAt;
+        bool training; // practice bot: battles against it change no points or stats
     }
 
     struct Battle {
@@ -54,6 +58,9 @@ contract FogOfFHE is ZamaEthereumConfig {
         uint8 highGroundClear;
         uint64 createdAt;
     }
+
+    /// @notice The deployer. Only this address can post training (practice bot) armies.
+    address public immutable trainer;
 
     Army[] private _armies;
     mapping(uint256 => euint8[5]) private _troops;
@@ -103,6 +110,11 @@ contract FogOfFHE is ZamaEthereumConfig {
     error InvalidName();
     error NameTaken();
     error DailyLimit();
+    error NotTrainer();
+
+    constructor() {
+        trainer = msg.sender;
+    }
 
     modifier named() {
         if (bytes(nameOf[msg.sender]).length == 0) revert NoName();
@@ -159,11 +171,31 @@ contract FogOfFHE is ZamaEthereumConfig {
         externalEuint8[5] calldata troops,
         bytes calldata inputProof
     ) external named returns (uint256 armyId) {
-        if (bytes(name).length == 0 || bytes(name).length > 24) revert NameLength();
         uint256 day = block.timestamp / 1 days;
         if (_postsOnDay[msg.sender][day] >= MAX_POSTS_PER_DAY) revert DailyLimit();
         _postsOnDay[msg.sender][day] += 1;
+        armyId = _storeArmy(name, troops, inputProof, false);
+        _registerPlayer(msg.sender);
+    }
 
+    /// @notice Trainer only: post a practice bot. Fully encrypted like any army, but battles
+    ///         against it award and cost no points, and it is exempt from the daily limit.
+    function postTrainingArmy(
+        string calldata name,
+        externalEuint8[5] calldata troops,
+        bytes calldata inputProof
+    ) external returns (uint256 armyId) {
+        if (msg.sender != trainer) revert NotTrainer();
+        armyId = _storeArmy(name, troops, inputProof, true);
+    }
+
+    function _storeArmy(
+        string calldata name,
+        externalEuint8[5] calldata troops,
+        bytes calldata inputProof,
+        bool training
+    ) private returns (uint256 armyId) {
+        if (bytes(name).length == 0 || bytes(name).length > 24) revert NameLength();
         armyId = _armies.length;
         _armies.push(
             Army({
@@ -174,10 +206,10 @@ contract FogOfFHE is ZamaEthereumConfig {
                 falls: 0,
                 streak: 0,
                 bestStreak: 0,
-                createdAt: uint64(block.timestamp)
+                createdAt: uint64(block.timestamp),
+                training: training
             })
         );
-
         euint8[5] memory t = _readArmy(troops, inputProof);
         ebool valid = _isValid(t);
         for (uint8 i = 0; i < FRONTS; i++) {
@@ -188,8 +220,6 @@ contract FogOfFHE is ZamaEthereumConfig {
         _valid[armyId] = valid;
         FHE.allowThis(valid);
         FHE.allow(valid, msg.sender);
-
-        _registerPlayer(msg.sender);
         emit ArmyPosted(armyId, msg.sender, name);
     }
 
@@ -218,8 +248,11 @@ contract FogOfFHE is ZamaEthereumConfig {
         Army storage def = _armies[armyId];
         if (!def.active) revert ArmyInactive();
         if (def.owner == msg.sender) revert OwnArmy();
-        if (hasAttacked[armyId][msg.sender]) revert AlreadyAttacked();
-        hasAttacked[armyId][msg.sender] = true;
+        if (!def.training) {
+            // Real armies: one attack per address, to limit probing. Bots can be sparred freely.
+            if (hasAttacked[armyId][msg.sender]) revert AlreadyAttacked();
+            hasAttacked[armyId][msg.sender] = true;
+        }
 
         euint8[5] memory atk = _readArmy(troops, inputProof);
         (ebool attackerWon, euint8 highGround, euint8 report) = _fight(atk, armyId);
@@ -269,7 +302,9 @@ contract FogOfFHE is ZamaEthereumConfig {
 
         Army storage def = _armies[b.armyId];
         uint32 broken = 0;
-        if (attackerWon) {
+        if (def.training) {
+            // Practice battle: the verdict is public, but no points, streaks or stats change.
+        } else if (attackerWon) {
             broken = def.streak;
             def.falls += 1;
             def.streak = 0;
