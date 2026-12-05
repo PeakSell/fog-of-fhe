@@ -7,7 +7,7 @@ Fog of FHE is an asynchronous [Colonel Blotto](https://en.wikipedia.org/wiki/Blo
 Built on the [Zama Protocol](https://www.zama.org) (FHEVM) for the Zama Developer Program Mainnet Season 5 — *Confidential Gaming*.
 
 - 🎮 **Play:** https://fogoffhe.netlify.app/ (mirror: https://peaksell.github.io/fog-of-fhe/)
-- 📜 **Contract (Sepolia, verified):** [`0xf2965d5247e9fc00B488F576e641cC1ee445Ff73`](https://sepolia.etherscan.io/address/0xf2965d5247e9fc00B488F576e641cC1ee445Ff73#code)
+- 📜 **Contract (Sepolia, verified):** `<address>`
 - 🎬 **Video:** `<link>`
 
 ---
@@ -28,6 +28,8 @@ In Fog of FHE:
 8. **Daily limit:** each player can post up to **3 defenses per UTC day**, enforced by the contract.
 9. **Commander profiles & achievements:** every commander has a profile with 13 cosmetic achievements (Common → Legendary), computed in the browser from public on-chain battles and verdicts. Players can hide their profile page (`setProfileHidden`); battles stay public on-chain, as always.
 10. **War reports:** after every attack, the defender — and only the defender — can decrypt which fronts the attacker took, and adapt their next defense.
+11. **Training armies (BOT):** the deployer (`trainer`) can post practice bots with `postTrainingArmy`. They are encrypted and fought exactly like real armies, but battles against them change **no points, streaks or stats** (enforced by the contract), they can be attacked again and again, and they're marked **BOT** in the arena. New players can learn the game without risking anything.
+12. **Arena:** all armies share one grid, newest first, 15 per page.
 
 ## Why this game cannot exist without FHE
 
@@ -77,7 +79,7 @@ Key design choices:
 - **Cheating is caught on ciphertext.** An army that doesn't total exactly 100 is flagged by an encrypted check. An invalid attacker always loses; an invalid defender always falls. Nobody ever sees the troops.
 - **On-chain, verifiable randomness.** The High Ground comes from `FHE.randEuint16()` inside the attack transaction, so not even the attacker knows it when committing. `% 5` on 16 bits has a bias below 0.002%.
 - **Trustless resolution.** `resolveBattle` can be called by anyone, but only with the KMS signatures checked by `FHE.checkSignatures` — results cannot be forged.
-- **Anti-probing.** Each address can attack a given army only once, and the attacker learns only win/lose (never the score or per-front results).
+- **Anti-probing.** Each address can attack a given real army only once (training bots are exempt — nothing is at stake), and the attacker learns only win/lose (never the score or per-front results).
 - **Honest storytelling.** The battle animation plays a clash on every front, but never claims an outcome it doesn't know: the fog keeps per-front results, and the log only states the two revealed facts.
 - **Overflow-safe.** Troops are `euint8`; their sum is computed in `euint16`, so five values can never wrap around to 100.
 
@@ -85,7 +87,7 @@ Key design choices:
 
 ```
 contracts/FogOfFHE.sol   the game contract
-test/FogOfFHE.ts         23 tests on the local FHEVM mock
+test/FogOfFHE.ts         25 tests on the local FHEVM mock
 deploy/deploy.ts            hardhat-deploy script
 frontend/                   web app (Vite + TypeScript + ethers + @zama-fhe/relayer-sdk), hand-drawn SVG map, synthesized sounds
 docs/                       built web app, served by Netlify and GitHub Pages
@@ -126,6 +128,9 @@ FogOfFHE
     ✔ lets a player hide and show their profile
   daily limit
     ✔ allows 3 defenses per UTC day and resets the next day
+  training armies
+    ✔ only the trainer (deployer) can post them, with no daily limit
+    ✔ battles against bots change no points or stats and can be repeated
   battles
     ✔ an invalid defender always falls
     ✔ ties go to the defender
@@ -140,7 +145,7 @@ FogOfFHE
     ✔ flags an invalid attacker in the war report
     ✔ never makes troop counts publicly decryptable
 
-23 passing
+25 passing
 ```
 
 ## Limitations and next steps
