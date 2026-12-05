@@ -515,3 +515,101 @@ footer .tx-link { font-size: 13px; }
 .verdict-modal .verdict-screen.loss { background: radial-gradient(circle at 50% 0%, rgba(214, 83, 70, .2), transparent 60%), rgba(9, 13, 18, .62); }
 .verdict-modal .uth { background: rgba(9, 13, 18, .72); backdrop-filter: blur(4px); }
 @media (prefers-reduced-motion: reduce) { .spark, .vm-fog, .map .clash-fx { display: none; } }
+
+/* ===================== Logo ===================== */
+.brand-logo { width: 34px; height: 34px; flex: none; filter: drop-shadow(0 2px 6px rgba(217, 170, 70, .25)); }
+
+/* ===================== Army card photo backgrounds ===================== */
+.army-card > *:not(.card-bg) { position: relative; z-index: 1; }
+.army-card .card-bg { position: absolute; inset: 0; z-index: 0; background-size: cover; background-position: center; opacity: .34; filter: grayscale(.2) contrast(1.05); transition: opacity .25s, transform .4s; }
+.army-card .card-bg::after { content: ""; position: absolute; inset: 0; background: linear-gradient(180deg, rgba(20, 28, 36, .35) 0%, rgba(20, 28, 36, .62) 50%, rgba(20, 28, 36, .9) 100%); }
+.army-card:hover .card-bg { opacity: .44; transform: scale(1.04); }
+.army-card .dossier-top { background: rgba(0, 0, 0, .3); }
+
+/* ===================== How-to illustrations ===================== */
+.step3 { padding: 0; overflow: hidden; }
+.step3-art { aspect-ratio: 16 / 9; border-bottom: 1px solid var(--line); background: #070a0e; }
+.step3-art .illo { display: block; width: 100%; height: 100%; }
+.step3-head { display: flex; align-items: center; justify-content: space-between; padding: 18px 22px 0; }
+.step3-head .step3-icon { width: 40px; height: 40px; border-radius: 10px; }
+.step3-head .step3-n { position: static; font-size: 30px; }
+.step3 h3 { margin: 10px 22px 6px; }
+.step3 p { margin: 0 22px 22px; }
+.illo .il-bar { transform-box: fill-box; transform-origin: bottom; animation: il-bar 2.6s ease-in-out infinite; }
+@keyframes il-bar { 50% { transform: scaleY(.55); opacity: .7; } }
+.illo .il-pulse { animation: il-pulse 3.2s ease-in-out infinite; transform-box: fill-box; transform-origin: center; }
+@keyframes il-pulse { 50% { opacity: .55; transform: scale(.9); } }
+.illo .il-spin { transform-box: fill-box; transform-origin: center; animation: il-spin 14s linear infinite; }
+@keyframes il-spin { to { transform: rotate(360deg); } }
+.illo .il-flow { animation: il-flow 2s linear infinite; opacity: 0; }
+@keyframes il-flow { 0% { opacity: 0; transform: translateX(0); } 20% { opacity: 1; } 80% { opacity: 1; } 100% { opacity: 0; transform: translateX(34px); } }
+.illo .il-hex { animation: il-hex 3.6s steps(1) infinite; }
+@keyframes il-hex { 0%, 100% { opacity: 1; } 50% { opacity: .55; } }
+.illo .il-stream { fill: none; stroke-width: 2; stroke-dasharray: 5 7; animation: il-stream 1.4s linear infinite; }
+.illo .il-stream.gold { stroke: #d9aa46; }
+.illo .il-stream.cold { stroke: #8fb0e8; }
+.illo .il-stream.d2 { animation-duration: 1.9s; opacity: .7; }
+@keyframes il-stream { to { stroke-dashoffset: -24; } }
+.illo .il-spark { opacity: 0; animation: il-spark 2s ease-out infinite; }
+@keyframes il-spark { 0% { opacity: 0; transform: translate(0, 0); } 20% { opacity: 1; } 100% { opacity: 0; transform: translate(var(--dx), var(--dy)); } }
+.illo .il-fog { animation: il-fog 16s ease-in-out infinite alternate; }
+@keyframes il-fog { from { transform: translateX(-10px); } to { transform: translateX(12px); } }
+.illo .il-beam { animation: il-beam 5s ease-in-out infinite; }
+.illo .il-beam.d2 { animation-delay: -2.5s; }
+@keyframes il-beam { 50% { opacity: .2; } }
+.illo .il-flag { transform-box: fill-box; transform-origin: bottom left; animation: il-flag 3s ease-in-out infinite; }
+@keyframes il-flag { 50% { transform: skewY(-2deg); } }
+.illo .il-locked { animation: il-hex 4s steps(1) infinite; }
+
+/* ===================== Hero: slow fog + gentle parallax ===================== */
+.hero-bg { will-change: transform; transition: transform .6s ease-out; }
+.hero-fog { position: absolute; inset: 0; pointer-events: none; overflow: hidden; transition: transform .8s ease-out; }
+.hero-fog i { position: absolute; inset: -30% -50%; background: radial-gradient(ellipse 28% 14% at 30% 70%, rgba(190, 200, 210, .1), transparent 70%), radial-gradient(ellipse 22% 10% at 70% 55%, rgba(190, 200, 210, .08), transparent 70%); filter: blur(14px); }
+.hero-fog .hf1 { animation: hero-fog 70s linear infinite alternate; }
+.hero-fog .hf2 { animation: hero-fog 95s linear infinite alternate-reverse; opacity: .7; transform: scaleX(-1); }
+.hero-fog .hf3 { animation: hero-fog 120s linear infinite alternate; opacity: .5; top: 10%; }
+@keyframes hero-fog { from { translate: -6% 0; } to { translate: 6% -1%; } }
+
+/* ===================== Replay window: fits one screen ===================== */
+.verdict-modal .vm-scroll { padding: 22px 24px 18px; }
+.verdict-modal .engage { margin-bottom: 4px; }
+.verdict-modal .captions { margin: 2px 0 6px; }
+.verdict-modal .duel { margin: 2px 0; }
+.verdict-modal .duel figure { width: min(100%, calc((94vh - 430px) * 4 / 3)); margin: 0 auto; }
+.verdict-modal .duel figcaption { margin-top: 4px; font-size: 12px; }
+.outcome { position: relative; display: grid; margin-top: 10px; min-height: 132px; }
+.outcome > * { grid-area: 1 / 1; }
+.op-status { padding: 12px 16px; border: 1px solid rgba(143, 176, 232, .2); border-radius: 12px; background: rgba(9, 13, 18, .6); backdrop-filter: blur(6px); animation: op-out .4s ease forwards; animation-delay: var(--end); }
+@keyframes op-out { to { opacity: 0; visibility: hidden; } }
+.op-head { display: flex; align-items: center; gap: 14px; margin-bottom: 8px; }
+.op-bar { flex: 1; height: 3px; background: rgba(255, 255, 255, .08); border-radius: 99px; overflow: hidden; }
+.op-bar i { display: block; height: 100%; width: 100%; background: linear-gradient(90deg, var(--cipher), var(--gold)); transform-origin: left; transform: scaleX(0); animation: op-bar linear forwards; animation-duration: var(--end); }
+@keyframes op-bar { to { transform: scaleX(1); } }
+.op-row { display: grid; grid-template-columns: 14px minmax(0, 1fr) auto; align-items: center; gap: 10px; padding: 4px 0; font-size: 13px; color: var(--muted); opacity: .35; animation: op-on .3s ease forwards; animation-delay: var(--s); }
+@keyframes op-on { to { opacity: 1; color: var(--text); } }
+.op-dot { width: 9px; height: 9px; border-radius: 50%; border: 1.5px solid var(--gold); animation: op-active 1s ease-in-out infinite, op-done .3s ease forwards; animation-delay: var(--s), var(--d); }
+@keyframes op-active { 50% { box-shadow: 0 0 0 4px rgba(217, 170, 70, .2); } }
+@keyframes op-done { to { background: var(--green); border-color: var(--green); box-shadow: none; } }
+.op-val { position: relative; font-family: var(--mono); font-size: 12px; color: var(--gold); min-width: 130px; height: 16px; text-align: right; }
+.op-val > span { position: absolute; right: 0; top: 0; white-space: nowrap; }
+.op-val .tick { opacity: 0; animation: tick .35s ease forwards; }
+.op-val .tick:not(:last-child) { animation: tick-pass .65s ease forwards; }
+@keyframes tick { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+@keyframes tick-pass { 0% { opacity: 0; transform: translateY(4px); } 30%, 80% { opacity: 1; transform: none; } 100% { opacity: 0; } }
+/* Compact, horizontal verdict that replaces the status panel */
+.verdict-modal .verdict-screen { display: flex; align-items: center; justify-content: center; gap: 22px; text-align: left; margin: 0; padding: 14px 22px; }
+.verdict-modal .verdict-screen .emblem { width: 76px; height: 76px; }
+.verdict-modal .verdict-word { font-size: 42px !important; margin: 0 !important; line-height: 1; }
+.verdict-modal .verified { margin: 8px 0 0; }
+.vm-foot { display: flex; align-items: center; gap: 12px; margin-top: 12px; }
+.vm-foot .uth { flex: 1; margin: 0; padding: 8px 12px; }
+.vm-foot .modal-actions { margin: 0; flex-wrap: nowrap; }
+@media (max-width: 760px) {
+  .verdict-modal .duel figure { width: 100%; }
+  .verdict-modal .verdict-screen { flex-direction: column; text-align: center; gap: 8px; }
+  .verdict-modal .verdict-word { font-size: 32px !important; }
+  .vm-foot { flex-direction: column; align-items: stretch; }
+  .vm-foot .modal-actions { justify-content: flex-end; }
+  .op-val { min-width: 100px; }
+}
+@media (prefers-reduced-motion: reduce) { .hero-fog, .illo * { animation: none !important; } }

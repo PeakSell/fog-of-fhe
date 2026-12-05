@@ -4,6 +4,10 @@
 
 import { FRONTS } from "./config";
 import terrainImg from "./assets/terrain.webp";
+import cardBg1 from "./assets/cards/card-1.webp";
+import cardBg2 from "./assets/cards/card-2.webp";
+import cardBg3 from "./assets/cards/card-3.webp";
+import cardBg4 from "./assets/cards/card-4.webp";
 import fxFlash from "./assets/fx/flash.webp";
 import fxShock from "./assets/fx/shockwave.webp";
 import fxSmoke from "./assets/fx/smoke.webp";
@@ -219,6 +223,13 @@ function hash(s: string) {
   let h = 2166136261;
   for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619);
   return h >>> 0;
+}
+
+const CARD_BGS = [cardBg1, cardBg2, cardBg3, cardBg4];
+
+/** Background photo for an army card, picked deterministically (independent of the crest). */
+export function cardBg(seed: string) {
+  return CARD_BGS[hash(`bg:${seed}`) % CARD_BGS.length];
 }
 
 /** One of the four crests, picked deterministically from the seed (same army → same crest everywhere). */

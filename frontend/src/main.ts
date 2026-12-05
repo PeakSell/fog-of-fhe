@@ -12,10 +12,12 @@ import { BrowserProvider, Contract, ContractFactory, JsonRpcProvider, getAddress
 import artifact from "./FogOfFHE.json";
 import { CONTRACT_ADDRESS as CONFIG_ADDRESS, DEPLOY_BLOCK, ZAMA_ACL, ZAMA_COPROCESSOR, EXPLORER, FRONTS, SEPOLIA_CHAIN_ID, SEPOLIA_HEX, TOTAL } from "./config";
 import { encryptArmy, publicDecryptBattle, userDecrypt } from "./fhe";
-import { battleMap, emblem, icon, medal, rankBadge, rankOf, streakTier, CLASH_STEP_MS } from "./map";
+import { battleMap, cardBg, emblem, icon, medal, rankBadge, rankOf, streakTier, CLASH_STEP_MS } from "./map";
 import { play, soundOn, toggleSound } from "./sound";
 import heroImg from "./assets/hero.webp";
 import battleBg from "./assets/battle-bg.webp";
+import logoImg from "./assets/logo.webp";
+import { illoBattle, illoEncrypt, illoReveal } from "./illustrations";
 
 // ---------------------------------------------------------------------------
 // State
@@ -405,6 +407,7 @@ function render() {
   ${header()}
   <section class="hero">
     <div class="hero-bg" aria-hidden="true"><img src="${heroImg}" alt="" width="1672" height="941" fetchpriority="high" decoding="async" /></div>
+    <div class="hero-fog" aria-hidden="true"><i class="hf1"></i><i class="hf2"></i><i class="hf3"></i></div>
     <div class="hero-shade" aria-hidden="true"></div>
     <div class="wrap hero-inner">
       <div class="kicker">${icon("radar", 14)} The encrypted battlefield</div>
@@ -448,7 +451,7 @@ function header() {
   return `
   <header class="topbar">
     <div class="wrap topbar-inner">
-      <a class="brand" href="#"><span class="brand-mark">${icon("fog", 18)}</span><span>Fog of <b>FHE</b></span></a>
+      <a class="brand" href="#"><img class="brand-logo" src="${logoImg}" width="34" height="34" alt="" /><span>Fog of <b>FHE</b></span></a>
       <nav class="top-nav">
         <a href="#arena">Arena</a>
         <a href="#how">How to play</a>
@@ -506,6 +509,7 @@ function armyCard(a: ArmyView, mine: boolean) {
   else action = `<button class="btn small red" data-act="attack" data-id="${a.id}">${icon("sword", 14)} Attack</button>`;
   return `
   <div class="card army-card tier-${tier}" data-open-army="${a.id}" tabindex="0" role="button" aria-label="Open ${esc(a.name)}">
+    <div class="card-bg" aria-hidden="true" style="background-image:url(${cardBg(`${a.id}:${a.owner}`)})"></div>
     <div class="dossier-top">
       <span class="classified">Classified</span>
       <span class="file-no">File #${String(a.id).padStart(4, "0")}</span>
@@ -601,7 +605,7 @@ function openArmyDetail(id: number) {
         }
       </div>
     </div>
-    <details class="uth" open>
+    <details class="uth">
       <summary>${icon("search", 15)} Under the hood <span class="muted">— what the chain actually stores for this army</span></summary>
       <div id="uth-army-${a.id}" class="uth-body"><span class="muted small">Reading ciphertext handles…</span></div>
     </details>
@@ -774,8 +778,8 @@ function howToPlay() {
       ${steps
         .map(
           ([ic, n, t, d]) => `<div class="step3">
-        <div class="step3-icon">${icon(ic, 26)}</div>
-        <div class="step3-n">${n}</div>
+        <div class="step3-art">${n === "01" ? illoEncrypt() : n === "02" ? illoBattle() : illoReveal()}</div>
+        <div class="step3-head"><div class="step3-icon">${icon(ic, 20)}</div><div class="step3-n">${n}</div></div>
         <h3>${t}</h3>
         <p>${d}</p>
       </div>`,
@@ -1319,6 +1323,11 @@ function sparks(n: number) {
   return out;
 }
 
+/** One line of the live operation-status panel: dims until `start`, ticks green at `done`. */
+function opRow(start: number, done: number, label: string, value: string) {
+  return `<div class="op-row" style="--s:${start}ms;--d:${done}ms"><i class="op-dot"></i><span class="op-label">${label}</span><span class="op-val">${value}</span></div>`;
+}
+
 function showVerdict(backdrop: HTMLElement, battleId: number) {
   const b = state.battles.find((x) => x.id === battleId)!;
   const mine = loadAttackTroops(battleId);
@@ -1388,13 +1397,30 @@ function showVerdict(backdrop: HTMLElement, battleId: number) {
         <figcaption>${esc(army?.name ?? "")} · encrypted forever</figcaption>
       </figure>
     </div>
-    <div class="verdict-screen ${verdictClass}" style="animation-delay:${VERDICT_AT}ms">
-      <div class="vs-emblem">${winnerEmblem}</div>
-      <h2 class="verdict-word">${verdictText}</h2>
-      <div class="verdict-who">${b.attackerWon ? "The defense was broken by" : "The line was held by"} <b>${winnerName}</b></div>
-      <div class="verified">${icon("check", 14)} Verdict verified · troop data remains encrypted</div>
-      ${iDefend ? `<div class="muted small">Your private war report is in “My armies”.</div>` : ""}
+    <div class="outcome">
+      <div class="op-status" style="--end:${VERDICT_AT}ms">
+        <div class="op-head"><span class="kicker">${icon("radar", 13)} Operation status</span><span class="op-bar"><i></i></span></div>
+        ${opRow(0, ENGAGE_END, "Armies encrypted", `<span>2 × euint8[5]</span>`)}
+        ${opRow(
+          START,
+          RESOLVED_AT,
+          "Fronts engaged",
+          FRONTS.map((f, i) => `<span class="tick" style="animation-delay:${START + i * CLASH_STEP_MS}ms">${i + 1}/5 · ${f}</span>`).join(""),
+        )}
+        ${opRow(HG_AT - 300, HG_AT + 200, "High Ground drawn on-chain", `<span class="tick" style="animation-delay:${HG_AT}ms">${FRONTS[b.highGround]} · 2×</span>`)}
+        ${opRow(HG_AT + 300, VERDICT_AT - 100, "Verdict decrypted by Zama KMS", `<span class="tick" style="animation-delay:${VERDICT_AT - 100}ms">signatures ✓</span>`)}
+      </div>
+      <div class="verdict-screen ${verdictClass}" style="animation-delay:${VERDICT_AT}ms">
+        <div class="vs-emblem">${winnerEmblem}</div>
+        <div class="vs-text">
+          <h2 class="verdict-word">${verdictText}</h2>
+          <div class="verdict-who">${b.attackerWon ? "The defense was broken by" : "The line was held by"} <b>${winnerName}</b></div>
+          <div class="verified">${icon("check", 13)} Verdict verified · troop data remains encrypted</div>
+          ${iDefend ? `<div class="muted small">Your private war report is in “My armies”.</div>` : ""}
+        </div>
+      </div>
     </div>
+    <div class="vm-foot">
     <details class="uth">
       <summary>${icon("search", 15)} Under the hood <span class="muted">— how this verdict was produced</span></summary>
       <div class="uth-body">
@@ -1415,6 +1441,7 @@ function showVerdict(backdrop: HTMLElement, battleId: number) {
       <button class="btn gold" data-close2>Back to the arena</button>
     </div>
     </div>
+    </div>
   </div>`;
 
   FRONTS.forEach((_, i) => play("clash", START + i * CLASH_STEP_MS));
@@ -1429,6 +1456,10 @@ function showVerdict(backdrop: HTMLElement, battleId: number) {
   backdrop.querySelector("[data-close]")!.addEventListener("click", done);
   backdrop.querySelector("[data-close2]")!.addEventListener("click", done);
   backdrop.querySelector("[data-replay]")!.addEventListener("click", () => showVerdict(backdrop, battleId));
+  // Clicking outside the window closes it too.
+  backdrop.onclick = (e) => {
+    if (e.target === backdrop) done();
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -1484,6 +1515,28 @@ function renderDeploy() {
 // ---------------------------------------------------------------------------
 // Boot
 // ---------------------------------------------------------------------------
+
+// Very gentle parallax on the hero: the photo and fog drift a few pixels with the pointer and scroll.
+(() => {
+  if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
+  let mx = 0, my = 0, raf = 0;
+  const apply = () => {
+    raf = 0;
+    const bg = document.querySelector<HTMLElement>(".hero-bg");
+    const fogEl = document.querySelector<HTMLElement>(".hero-fog");
+    if (!bg) return;
+    const sy = Math.min(window.scrollY, 600);
+    bg.style.transform = `translate3d(${mx * -8}px, ${my * -5 + sy * 0.08}px, 0)`;
+    if (fogEl) fogEl.style.transform = `translate3d(${mx * -16}px, ${my * -8 + sy * 0.04}px, 0)`;
+  };
+  const queue = () => { if (!raf) raf = requestAnimationFrame(apply); };
+  window.addEventListener("pointermove", (e) => {
+    mx = e.clientX / window.innerWidth - 0.5;
+    my = e.clientY / window.innerHeight - 0.5;
+    queue();
+  }, { passive: true });
+  window.addEventListener("scroll", queue, { passive: true });
+})();
 
 if (PREVIEW) {
   import("./preview").then(({ loadPreview }) => {
