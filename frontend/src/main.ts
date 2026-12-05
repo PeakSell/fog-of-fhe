@@ -649,16 +649,24 @@ function openHiddenProfile(addr: string) {
   // Decode-in effect on the title.
   const title = backdrop.querySelector<HTMLElement>(".hx-title")!;
   const final = title.dataset.text!;
+  // One fixed-width slot per letter, locked to the final letter's width, so the scrambled
+  // glyphs (which are wider) can never push the title onto two lines or resize the popup.
+  title.innerHTML = final
+    .split("")
+    .map((ch) => `<span class="hx-ch">${ch === " " ? "&nbsp;" : esc(ch)}</span>`)
+    .join("");
+  const slots = Array.from(title.querySelectorAll<HTMLElement>(".hx-ch"));
+  slots.forEach((el) => (el.style.width = `${el.getBoundingClientRect().width}px`));
   let frame = 0;
   const timer = window.setInterval(() => {
     frame++;
-    title.textContent = final
-      .split("")
-      .map((ch, i) => (ch === " " || i < frame / 2 ? ch : SCRAMBLE[Math.floor(Math.random() * SCRAMBLE.length)]))
-      .join("");
+    slots.forEach((el, i) => {
+      if (final[i] === " ") return;
+      el.textContent = i < frame / 2 ? final[i] : SCRAMBLE[Math.floor(Math.random() * SCRAMBLE.length)];
+    });
     if (frame / 2 > final.length) {
       clearInterval(timer);
-      title.textContent = final;
+      slots.forEach((el, i) => (el.textContent = final[i] === " " ? "\u00a0" : final[i]));
     }
   }, 40);
   const close = () => {
@@ -1010,13 +1018,12 @@ function mineView() {
   const list = state.armies.filter((a) => same(a.owner, state.account) && a.active).sort((a, b) => b.id - a.id);
   return `
   <div class="section-head">
-    <h2>My armies</h2>
-    <button class="btn" data-act="post">+ Post a defense</button>
+    <div><h2>My armies</h2><p class="muted small">Only you can see your troops — your wallet signs a request, and Zama's KMS re-encrypts the numbers for your browser alone.</p></div>
+    <button class="btn gold" data-act="post">${icon("shield", 16)} Deploy army</button>
   </div>
   ${
     list.length
-      ? `<div class="grid arena-grid">${list.map((a) => armyCard(a, true)).join("")}</div>
-         <p class="muted" style="font-size:13px;margin-top:12px">Only you can decrypt your troops: your wallet signs a request and Zama's KMS re-encrypts the values for your browser alone.</p>`
+      ? `<div class="grid arena-grid">${list.map((a) => armyCard(a, true)).join("")}</div>`
       : `<div class="empty">You have no armies yet.</div>`
   }`;
 }
