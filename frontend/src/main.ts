@@ -1092,7 +1092,7 @@ function leaderboardView() {
     <li class="${same(p.address, state.account) ? "me" : ""} ${i === 0 ? "leader" : ""}">
       <span class="pos">${medal(i)}</span>
       ${rankBadge(p.points, 26)}
-      <span class="pl" data-profile="${p.address}" role="button" tabindex="0"><b class="pname">${displayName(p.address)}</b><small>${rankOf(p.points).name} · ${p.wins}W ${p.losses}L</small></span>
+      <span class="pl" data-profile="${p.address}" role="button" tabindex="0"><b class="pname">${displayName(p.address)}</b><small>${rankOf(p.points).name}</small></span>
       <b class="pts">${p.points}</b>
     </li>`;
   return `
