@@ -86,7 +86,7 @@ Key design choices:
 contracts/FogOfFHE.sol   the game contract
 test/FogOfFHE.ts         22 tests on the local FHEVM mock
 deploy/deploy.ts            hardhat-deploy script
-frontend/                   web app (Vite + TypeScript + ethers + @zama-fhe/relayer-sdk)
+frontend/                   web app (Vite + TypeScript + ethers + @zama-fhe/relayer-sdk), hand-drawn SVG map, synthesized sounds
 docs/                       built web app, served by Netlify and GitHub Pages
 ```
 

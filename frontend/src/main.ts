@@ -1,9 +1,19 @@
+import "@fontsource/rajdhani/latin-500.css";
+import "@fontsource/rajdhani/latin-600.css";
+import "@fontsource/rajdhani/latin-700.css";
+import "@fontsource/inter/latin-400.css";
+import "@fontsource/inter/latin-500.css";
+import "@fontsource/inter/latin-600.css";
+import "@fontsource/inter/latin-700.css";
+import "@fontsource/jetbrains-mono/latin-400.css";
+import "@fontsource/jetbrains-mono/latin-600.css";
 import "./style.css";
 import { BrowserProvider, Contract, ContractFactory, JsonRpcProvider, getAddress, type Signer } from "ethers";
 import artifact from "./FogOfFHE.json";
-import { CONTRACT_ADDRESS as CONFIG_ADDRESS, EXPLORER, FRONTS, SEPOLIA_CHAIN_ID, SEPOLIA_HEX, TOTAL } from "./config";
+import { CONTRACT_ADDRESS as CONFIG_ADDRESS, DEPLOY_BLOCK, ZAMA_ACL, ZAMA_COPROCESSOR, EXPLORER, FRONTS, SEPOLIA_CHAIN_ID, SEPOLIA_HEX, TOTAL } from "./config";
 import { encryptArmy, publicDecryptBattle, userDecrypt } from "./fhe";
-import { battleMap, emblem, rankBadge, rankOf, CLASH_STEP_MS } from "./map";
+import { battleMap, emblem, icon, medal, rankBadge, rankOf, streakTier, CLASH_STEP_MS } from "./map";
+import { play, soundOn, toggleSound } from "./sound";
 
 // ---------------------------------------------------------------------------
 // State
@@ -49,6 +59,8 @@ const state = {
   attacked: new Set<number>(),
   names: new Map<string, string>(), // lowercase address -> public name
   postsLeft: 3,
+  // Transaction hashes found in the contract's event history, for Etherscan links.
+  txs: { army: new Map<number, string>(), attack: new Map<number, string>(), verdict: new Map<number, string>() },
   loading: true,
 };
 
@@ -90,6 +102,31 @@ function ago(ts: number) {
   if (d < 86400) return `${Math.floor(d / 3600)}h ago`;
   return `${Math.floor(d / 86400)}d ago`;
 }
+const txLink = (hash: string | undefined, label: string) =>
+  hash ? `<a class="tx-link" href="${EXPLORER}/tx/${hash}" target="_blank" rel="noopener">${label} ↗</a>` : "";
+const addrLink = (a: string, label: string) =>
+  `<a class="tx-link" href="${EXPLORER}/address/${a}" target="_blank" rel="noopener">${label} ↗</a>`;
+const shortHandle = (h: string) => `${h.slice(0, 22)}…`;
+
+/** Reads the contract's events in chunks (public RPCs limit log ranges). */
+async function loadTxHashes() {
+  const c = readContract();
+  const provider = c.runner?.provider ?? readProvider;
+  const latest = await provider!.getBlockNumber();
+  const STEP = 9000;
+  for (let from = DEPLOY_BLOCK; from <= latest; from += STEP + 1) {
+    const to = Math.min(latest, from + STEP);
+    const [posted, started, resolved] = await Promise.all([
+      c.queryFilter(c.filters.ArmyPosted(), from, to),
+      c.queryFilter(c.filters.BattleStarted(), from, to),
+      c.queryFilter(c.filters.BattleResolved(), from, to),
+    ]);
+    for (const e of posted as any[]) state.txs.army.set(Number(e.args.armyId), e.transactionHash);
+    for (const e of started as any[]) state.txs.attack.set(Number(e.args.battleId), e.transactionHash);
+    for (const e of resolved as any[]) state.txs.verdict.set(Number(e.args.battleId), e.transactionHash);
+  }
+}
+
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 // Once a wallet is connected, read through it: it is at least as up to date as the
@@ -357,37 +394,47 @@ async function loadAll() {
 
 function render() {
   if (!CONTRACT_ADDRESS) return renderDeploy();
+  const active = state.armies.filter((a) => a.active).length;
+  const commanders = state.players.filter((p) => nameOf(p.address)).length;
 
   app.innerHTML = `
+  ${header()}
+  <section class="hero">
+    <div class="hero-bg" aria-hidden="true">${battleMap({ id: "hero", fog: [true, true, true, true, true], compact: true })}</div>
+    <div class="hero-shade" aria-hidden="true"></div>
+    <div class="wrap hero-inner">
+      <div class="kicker">${icon("radar", 14)} The encrypted battlefield</div>
+      <h1 class="hero-title">Every army is <em>secret.</em></h1>
+      <p class="hero-sub">Only the winner is revealed.</p>
+      <p class="hero-line">100 troops. 5 fronts. No intelligence.</p>
+      <div class="hero-ctas">
+        <button class="btn gold lg" data-act="post">${icon("shield", 18)} Deploy army</button>
+        <a class="btn ghost lg" href="#how">How to play</a>
+      </div>
+      <div class="powered">Powered by <b>Zama FHE</b> · Sepolia testnet</div>
+      <div class="hero-stats">
+        <div><b>${String(active).padStart(2, "0")}</b><span>Active armies</span></div>
+        <div><b>${String(state.battles.length).padStart(2, "0")}</b><span>Battles</span></div>
+        <div><b>${String(commanders).padStart(2, "0")}</b><span>Commanders</span></div>
+      </div>
+    </div>
+  </section>
   <div class="wrap">
-    ${header()}
-    <section class="hero">
-      <div>
-        <h2>Every army is <em>secret</em>.<br/>Only the winner is revealed.</h2>
-        <p>Split 100 troops across 5 fronts. Your split is encrypted in your browser and stays encrypted on-chain forever —
-        the contract fights battles on ciphertexts with Zama's FHE. Post a defense, or attack someone else's while they sleep.</p>
-        <p class="muted">Win a front by having strictly more troops. One random front is the <b style="color:var(--brass)">High Ground</b> and counts double. 4 of 6 points wins; ties go to the defender.</p>
-      </div>
-      <div class="hero-map">${battleMap({ id: "hero", fog: [true, true, true, true, true], className: "hero" })}
-        <div class="hero-caption">Five fronts. Every army under the fog. <b>Only the winner comes out.</b></div>
-      </div>
-    </section>
-    <div class="layout">
+    <div class="layout" id="arena">
       <div class="main-col">
         <nav class="tabs">
-          ${tabBtn("arena", `Arena (${state.armies.filter((a) => a.active).length})`)}
+          ${tabBtn("arena", `Arena <i>${active}</i>`)}
           ${tabBtn("mine", "My armies")}
-          ${tabBtn("battles", `Battles (${state.battles.length})`)}
+          ${tabBtn("battles", `War log <i>${state.battles.length}</i>`)}
         </nav>
-        <main id="view">${state.loading ? `<div class="empty">Loading the arena…</div>` : view()}</main>
+        <main id="view">${state.loading ? `<div class="empty">Scanning the fog…</div>` : view()}</main>
       </div>
-      <aside class="sidebar">${leaderboardView()}</aside>
+      <aside class="sidebar">${myRankCard()}${leaderboardView()}</aside>
     </div>
-    ${secretTable()}
-    ${howItWorks()}
+    ${howToPlay()}
     <footer>
       <span>Built on the <a href="https://www.zama.org" target="_blank" rel="noopener">Zama Protocol</a> · Sepolia testnet</span>
-      <span>Contract <a href="${EXPLORER}/address/${CONTRACT_ADDRESS}" target="_blank" rel="noopener">${short(CONTRACT_ADDRESS)}</a></span>
+      <span>Game contract ${addrLink(`${CONTRACT_ADDRESS}#code`, short(CONTRACT_ADDRESS))}</span>
     </footer>
   </div>`;
   bind();
@@ -395,14 +442,22 @@ function render() {
 
 function header() {
   return `
-  <header class="top">
-    <div class="brand"><h1>Fog of <span>FHE</span></h1><small>confidential arena</small></div>
-    ${
-      state.account
-        ? `<div class="wallet">
-            <button class="pill wallet-btn" data-wallet>${rankBadge(pointsOf(state.account), 18)} ${
+  <header class="topbar">
+    <div class="wrap topbar-inner">
+      <a class="brand" href="#"><span class="brand-mark">${icon("fog", 18)}</span><span>Fog of <b>FHE</b></span></a>
+      <nav class="top-nav">
+        <a href="#arena">Arena</a>
+        <a href="#how">How to play</a>
+      </nav>
+      <div class="top-right">
+        <button class="icon-btn" data-sound title="${soundOn() ? "Sound on" : "Sound off"}" aria-label="Toggle sound">${icon(soundOn() ? "sound" : "mute", 18)}</button>
+        <span class="net-pill"><i></i>Sepolia</span>
+        ${
+          state.account
+            ? `<div class="wallet">
+            <button class="wallet-btn" data-wallet>${rankBadge(pointsOf(state.account), 20)} <span>${
               nameOf(state.account) ? displayName(state.account) : "Choose a name"
-            } <span class="muted">· ${rankOf(pointsOf(state.account)).name}</span> ▾</button>
+            }</span> <small>${rankOf(pointsOf(state.account)).name}</small> ▾</button>
             <div class="wallet-menu" hidden>
               <div class="wm-addr" title="Only you see this">${short(state.account)} · only visible to you</div>
               <button data-wmenu="name">${nameOf(state.account) ? "Change name" : "Choose a name"}</button>
@@ -411,8 +466,10 @@ function header() {
               <button data-wmenu="disconnect" class="danger">Disconnect</button>
             </div>
           </div>`
-        : `<button class="btn" data-act="connect">Connect wallet</button>`
-    }
+            : `<button class="btn gold" data-act="connect">Connect wallet</button>`
+        }
+      </div>
+    </div>
   </header>`;
 }
 
@@ -432,25 +489,31 @@ function view() {
 }
 
 function lockedFronts() {
-  return `<div class="locked-fronts">${FRONTS.map((f) => `<span title="${f}: encrypted"><i>${f[0]}</i>🔒</span>`).join("")}</div>`;
+  return `<div class="locked-fronts">${FRONTS.map((f) => `<span title="${f}: encrypted"><b>${f[0]}</b>${icon("lock", 12)}</span>`).join("")}</div>`;
 }
 
 function armyCard(a: ArmyView, mine: boolean) {
   const attacked = state.attacked.has(a.id);
+  const tier = streakTier(a.streak);
   let action = "";
-  if (mine) action = `<span class="muted small">Tap to open · troops & war reports</span>`;
-  else if (!a.active) action = `<span class="muted">Retired</span>`;
+  if (mine) action = `<button class="btn small ghost" data-open="${a.id}">Open file</button>`;
+  else if (!a.active) action = `<span class="muted small">Retired</span>`;
   else if (attacked) action = `<button class="btn small" disabled>Already attacked</button>`;
-  else action = `<button class="btn small" data-act="attack" data-id="${a.id}">Attack</button>`;
+  else action = `<button class="btn small red" data-act="attack" data-id="${a.id}">${icon("sword", 14)} Attack</button>`;
   return `
-  <div class="card army-card" data-open-army="${a.id}" tabindex="0" role="button" aria-label="Open ${esc(a.name)}">
+  <div class="card army-card tier-${tier}" data-open-army="${a.id}" tabindex="0" role="button" aria-label="Open ${esc(a.name)}">
+    <div class="dossier-top">
+      <span class="classified">Classified</span>
+      <span class="file-no">File #${String(a.id).padStart(4, "0")}</span>
+      <span class="status ${a.active ? "on" : "off"}"><i></i>${a.active ? "Active" : "Retired"}</span>
+    </div>
     <div class="card-head">
-      ${emblem(`${a.id}:${a.owner}`)}
-      <div>
-        <h3>${esc(a.name)}${mine ? `<span class="tag mine">yours</span>` : ""}${!a.active ? `<span class="tag dead">retired</span>` : ""}</h3>
-        <div class="owner">by ${who(a.owner)}</div>
+      ${emblem(`${a.id}:${a.owner}`, 48)}
+      <div class="ch-text">
+        <h3>${esc(a.name)}${mine ? `<span class="tag mine">yours</span>` : ""}</h3>
+        <div class="owner">Commander: <b>${displayName(a.owner)}</b> · ${rankOf(pointsOf(a.owner)).name}</div>
       </div>
-      ${a.streak >= 3 ? `<div class="fire" title="Unbeaten streak">🔥${a.streak}</div>` : ""}
+      ${a.streak >= 3 ? `<div class="fire" title="Unbeaten streak">${icon("fire", 14)}${a.streak}</div>` : ""}
     </div>
     ${lockedFronts()}
     <div class="stats">
@@ -459,8 +522,31 @@ function armyCard(a: ArmyView, mine: boolean) {
       <div><b>${a.falls}</b>fell</div>
       <div><b>${a.bestStreak}</b>best</div>
     </div>
-    <div class="actions">${action}<span class="expand" aria-hidden="true">⤢</span></div>
+    <div class="card-foot"><span class="enc">${icon("lock", 12)} Fully encrypted</span>${action}</div>
   </div>`;
+}
+
+async function fillArmyUnderTheHood(a: ArmyView) {
+  const box = document.getElementById(`uth-army-${a.id}`);
+  if (!box) return;
+  try {
+    const c = readContract();
+    const [troops, validity] = await Promise.all([c.getTroops(a.id), c.getValidity(a.id)]);
+    box.innerHTML = `
+      <table class="uth-table">
+        <thead><tr><th>Front</th><th>Stored on-chain (euint8 handle)</th><th>Clear value</th></tr></thead>
+        <tbody>
+          ${FRONTS.map(
+            (f, i) => `<tr><td>${f}</td><td class="mono cipher" title="${troops[i]}">${shortHandle(troops[i])}</td><td>${icon("lock", 12)} owner only</td></tr>`,
+          ).join("")}
+          <tr><td>Totals 100?</td><td class="mono cipher" title="${validity}">${shortHandle(validity)}</td><td>${icon("lock", 12)} owner only (ebool)</td></tr>
+        </tbody>
+      </table>
+      <p class="muted small">These handles point to ciphertexts held by Zama's coprocessors. Anyone can read them; Zama's KMS only decrypts them for the address the ACL allows — here, the owner.
+      ${txLink(state.txs.army.get(a.id), "Posting transaction")} ${addrLink(`${CONTRACT_ADDRESS}#readContract`, `Check getTroops(${a.id}) yourself`)}</p>`;
+  } catch {
+    box.innerHTML = `<span class="muted small">Could not read the handles right now.</span>`;
+  }
 }
 
 /** Full-size view of one army: big map, actions, battle history and (for the owner) war reports. */
@@ -473,11 +559,11 @@ function openArmyDetail(id: number) {
 
   let actions = "";
   if (mine) {
-    actions = `<button class="btn" data-act="reveal" data-id="${a.id}">🔓 Show my troops</button>
+    actions = `<button class="btn" data-act="reveal" data-id="${a.id}">${icon("unlock", 16)} Show my troops</button>
       ${a.active ? `<button class="btn ghost" data-act="retire" data-id="${a.id}">Retire</button>` : ""}`;
   } else if (!a.active) actions = `<span class="muted">This army is retired.</span>`;
   else if (attacked) actions = `<button class="btn" disabled>Already attacked</button>`;
-  else actions = `<button class="btn red" data-act="attack" data-id="${a.id}">⚔ Attack this army</button>`;
+  else actions = `<button class="btn red" data-act="attack" data-id="${a.id}">${icon("sword", 16)} Attack this army</button>`;
 
   const backdrop = document.createElement("div");
   backdrop.className = "backdrop";
@@ -511,7 +597,11 @@ function openArmyDetail(id: number) {
         }
       </div>
     </div>
-    <h3 class="detail-sub">${mine ? "🔐 Battle history & private war reports" : "Battle history"}</h3>
+    <details class="uth" open>
+      <summary>${icon("search", 15)} Under the hood <span class="muted">— what the chain actually stores for this army</span></summary>
+      <div id="uth-army-${a.id}" class="uth-body"><span class="muted small">Reading ciphertext handles…</span></div>
+    </details>
+    <h3 class="detail-sub">${mine ? `${icon("lock", 15)} Battle history & private war reports` : "Battle history"}</h3>
     ${
       history.length
         ? `<div class="history">${history
@@ -519,8 +609,9 @@ function openArmyDetail(id: number) {
               (b) => `<div class="report-row">
           <span>#${b.id} · ${who(b.attacker)} · ${
             b.resolved ? (b.attackerWon ? `<span class="loss">fell</span>` : `<span class="win">held</span>`) : `<span class="cipher">in the fog</span>`
-          }${b.resolved ? ` · ⛰ ${FRONTS[b.highGround]}` : ""}</span>
+          }${b.resolved ? ` · ${icon("peak", 12)} ${FRONTS[b.highGround]}` : ""}</span>
           <span class="row-actions">
+            ${txLink(state.txs.attack.get(b.id), "tx")}
             ${mine ? `<button class="btn small" data-act="report" data-id="${b.id}">Read report</button>` : ""}
             ${b.resolved ? `<button class="btn small ghost" data-act="view" data-id="${b.id}">Replay</button>` : `<button class="btn small ghost" data-act="resolve" data-id="${b.id}">Reveal verdict</button>`}
           </span>
@@ -533,6 +624,7 @@ function openArmyDetail(id: number) {
     }
   </div>`;
   document.body.appendChild(backdrop);
+  fillArmyUnderTheHood(a);
   const close = () => backdrop.remove();
   backdrop.addEventListener("click", (e) => {
     if (e.target === backdrop) close();
@@ -551,15 +643,15 @@ function arenaView() {
   const list = state.armies.filter((a) => a.active).sort((a, b) => b.streak - a.streak || b.id - a.id);
   return `
   <div class="section-head">
-    <h2>Defenses in the arena</h2>
-    <button class="btn" data-act="post">+ Post a defense</button>
+    <div><h2>Defenses in the arena</h2><p class="muted small">Pick a target. Their troops are encrypted — read the commander, not the numbers.</p></div>
+    <button class="btn gold" data-act="post">${icon("shield", 16)} Deploy army</button>
   </div>
   ${
     list.length
       ? `<div class="grid">${list.map((a) => armyCard(a, same(a.owner, state.account))).join("")}</div>`
-      : `<div class="empty">No armies yet. Be the first to post a defense.</div>`
+      : `<div class="empty">No armies yet. Be the first to deploy a defense.</div>`
   }
-  <p class="muted" style="margin-top:14px;font-size:13px">Breaking an army's streak pays 3 points + 1 per defense in its streak. Every successful defense pays its owner 1 point.</p>`;
+  <p class="muted small" style="margin-top:14px">Breaking an army's streak pays 3 points + 1 per defense in its streak. Every successful defense pays its owner 1 point. Frames: bronze at 3, silver at 6, gold at 10 defenses in a row.</p>`;
 }
 
 function mineView() {
@@ -592,17 +684,19 @@ function battlesView() {
         const iDefend = army && same(army.owner, state.account);
         const outcome = b.resolved
           ? b.attackerWon
-            ? `<span class="badge win">⚔ Defense broken</span>`
-            : `<span class="badge loss">🛡 Defense held</span>`
-          : `<span class="badge fog">🌫 In the fog</span>`;
+            ? `<span class="badge win">${icon("sword", 12)} Defense broken</span>`
+            : `<span class="badge loss">${icon("shield", 12)} Defense held</span>`
+          : `<span class="badge fog">${icon("fog", 12)} In the fog</span>`;
         return `
         <div class="log-entry ${b.resolved ? (b.attackerWon ? "w" : "l") : "p"}">
           <div class="log-main">
             <div class="log-line">${who(b.attacker)} attacked ${armyName(b.armyId)} ${outcome}</div>
             <div class="log-sub">
               Battle #${b.id} · ${ago(b.createdAt)} ·
-              ${b.resolved ? `High Ground: <b class="hgtxt">⛰ ${FRONTS[b.highGround]}</b>` : "verdict not revealed yet"}
-              ${iDefend ? ` · <span class="private">🔐 private war report for you in “My armies”</span>` : ""}
+              ${b.resolved ? `High Ground: <b class="hgtxt">${icon("peak", 12)} ${FRONTS[b.highGround]}</b>` : "verdict not revealed yet"}
+              ${iDefend ? ` · <span class="private">${icon("lock", 12)} private war report for you in “My armies”</span>` : ""}
+              ${state.txs.attack.has(b.id) ? ` · ${txLink(state.txs.attack.get(b.id), "attack tx")}` : ""}
+              ${state.txs.verdict.has(b.id) ? ` · ${txLink(state.txs.verdict.get(b.id), "verdict tx")}` : ""}
             </div>
           </div>
           <div>${
@@ -617,32 +711,86 @@ function battlesView() {
   <p class="muted" style="font-size:13px;margin-top:12px">Public record: who attacked whom, the High Ground and the winner. Troops, per-front results and scores never leave the fog. "Reveal verdict" asks Zama's KMS to decrypt just those two facts, with a signature the contract checks — anyone can do it, nobody can fake it.</p>`;
 }
 
+function myRankCard() {
+  if (!state.account || !nameOf(state.account)) return "";
+  const pts = pointsOf(state.account);
+  const r = rankOf(pts);
+  const pct = r.next ? Math.round(((pts - r.min) / (r.next.min - r.min)) * 100) : 100;
+  return `
+  <div class="card my-rank">
+    ${rankBadge(pts, 44)}
+    <div class="mr-text">
+      <div class="mr-name">${displayName(state.account)}</div>
+      <div class="mr-rank">${r.name} · <b>${pts}</b> pts</div>
+      <div class="progress"><i style="width:${pct}%"></i></div>
+      <div class="muted small">${r.next ? `${r.next.min - pts} pts to ${r.next.name}` : "Highest rank reached"}</div>
+    </div>
+  </div>`;
+}
+
 function leaderboardView() {
-  const list = state.players.filter((p) => nameOf(p.address)).slice(0, 20);
+  const ranked = state.players.filter((p) => nameOf(p.address));
+  const list = ranked.slice(0, 5);
+  const myPos = ranked.findIndex((p) => same(p.address, state.account));
+  const me = myPos >= 5 ? ranked[myPos] : null;
+  const row = (p: (typeof ranked)[number], i: number) => `
+    <li class="${same(p.address, state.account) ? "me" : ""} ${i === 0 ? "leader" : ""}">
+      <span class="pos">${medal(i)}</span>
+      ${rankBadge(p.points, 26)}
+      <span class="pl"><b class="pname">${displayName(p.address)}</b><small>${rankOf(p.points).name} · ${p.wins}W ${p.losses}L</small></span>
+      <b class="pts">${p.points}</b>
+    </li>`;
   return `
   <div class="card board">
-    <div class="board-head"><h2>🏆 Leaderboard</h2><span class="muted">top 20</span></div>
+    <div class="board-head"><h2>${icon("trophy", 18)} Leaderboard</h2><span class="muted small">Top 5</span></div>
     ${
       list.length
-        ? `<ol class="board-list">
-      ${list
-        .map(
-          (p, i) => `<li class="${same(p.address, state.account) ? "me" : ""}">
-            <span class="pos">${["🥇", "🥈", "🥉"][i] ?? i + 1}</span>
-            <span class="pl">${who(p.address)}<small>${rankOf(p.points).name} · ${p.wins}W ${p.losses}L</small></span>
-            <b class="pts">${p.points}</b>
-          </li>`,
-        )
-        .join("")}
-    </ol>`
-        : `<p class="muted" style="font-size:13px">No players yet. Choose a name and post the first defense.</p>`
+        ? `<ol class="board-list">${list.map(row).join("")}${me ? `<li class="gap">⋯</li>${row(me, myPos)}` : ""}</ol>`
+        : `<p class="muted small">No commanders yet. Choose a name and deploy the first defense.</p>`
     }
     <details class="ranks-legend"><summary>Ranks</summary>
       ${["Recruit 0", "Private 1", "Corporal 3", "Sergeant 6", "Lieutenant 10", "Captain 15", "Major 22", "Colonel 30", "General 40"]
-        .map((r, i) => `<div>${rankBadge([0, 1, 3, 6, 10, 15, 22, 30, 40][i], 16)} ${r} pts</div>`)
+        .map((r, i) => `<div>${rankBadge([0, 1, 3, 6, 10, 15, 22, 30, 40][i], 20)} ${r} pts</div>`)
         .join("")}
     </details>
   </div>`;
+}
+
+function howToPlay() {
+  const steps = [
+    ["lock", "01", "Encrypt", "Split 100 troops across 5 fronts. Your army is encrypted in your browser before it ever leaves your device."],
+    ["radar", "02", "Battle", "Anyone can attack your defense — even while you sleep. The contract fights on ciphertexts: nothing is decrypted."],
+    ["eye", "03", "Reveal", "Only the winner and the High Ground leave the fog. Troops, per-front results and the score stay encrypted forever."],
+  ];
+  return `
+  <section class="howto" id="how">
+    <div class="kicker">${icon("key", 14)} How to play</div>
+    <h2 class="section-title">Three steps. Zero intelligence leaks.</h2>
+    <div class="steps3">
+      ${steps
+        .map(
+          ([ic, n, t, d]) => `<div class="step3">
+        <div class="step3-icon">${icon(ic, 26)}</div>
+        <div class="step3-n">${n}</div>
+        <h3>${t}</h3>
+        <p>${d}</p>
+      </div>`,
+        )
+        .join("")}
+    </div>
+    <div class="rules">
+      <div><b>Win a front</b><span>Strictly more troops than the enemy there.</span></div>
+      <div><b>High Ground</b><span>One random front counts double — 6 points in all.</span></div>
+      <div><b>Victory</b><span>The attacker needs 4 of 6 points. Ties go to the defender.</span></div>
+      <div><b>War reports</b><span>Only the defender learns which fronts fell.</span></div>
+    </div>
+    <details class="tech">
+      <summary>${icon("search", 16)} Technical details & proof — for the curious (and the judges)</summary>
+      ${secretTable()}
+      ${verifySection()}
+      ${howItWorks()}
+    </details>
+  </section>`;
 }
 
 function secretTable() {
@@ -660,6 +808,38 @@ function secretTable() {
         <div class="row"><span>High ground</span><span class="clear">revealed after battle</span></div>
         <div class="row"><span>Winner</span><span class="clear">revealed after battle</span></div>
       </div>
+  </section>`;
+}
+
+function verifySection() {
+  return `
+  <section class="verify card">
+    <div class="verify-head">
+      <h2>${icon("search", 18)} Under the hood — don't trust us, verify</h2>
+      <p class="muted">Everything below is public on Sepolia. Open any army or battle in the game to see its real ciphertexts and transactions.</p>
+    </div>
+    <div class="verify-grid">
+      <div>
+        <h4>1 · The game contract</h4>
+        <p>Source code verified on Etherscan. Troops are stored as <code>euint8</code> — encrypted integers — never as numbers.</p>
+        ${addrLink(`${CONTRACT_ADDRESS}#code`, "Read the verified code")}
+      </div>
+      <div>
+        <h4>2 · Ciphertexts on-chain</h4>
+        <p>Call <code>getTroops(id)</code> yourself: you get five 32-byte handles, not troop counts. Anyone can read them; only the owner can decrypt.</p>
+        ${addrLink(`${CONTRACT_ADDRESS}#readContract`, "Read Contract")}
+      </div>
+      <div>
+        <h4>3 · Zama's coprocessor</h4>
+        <p>Every battle emits dozens of events from Zama's FHE coprocessor — one per encrypted comparison, addition or random draw.</p>
+        ${addrLink(ZAMA_COPROCESSOR, "Coprocessor")}
+      </div>
+      <div>
+        <h4>4 · Access control</h4>
+        <p>Zama's ACL records who may decrypt what: owners for their troops, defenders for their war reports, everyone for the verdict.</p>
+        ${addrLink(ZAMA_ACL, "ACL contract")}
+      </div>
+    </div>
   </section>`;
 }
 
@@ -703,6 +883,12 @@ function bind() {
         open();
       }
     });
+  });
+
+  app.querySelector("[data-sound]")?.addEventListener("click", () => {
+    const on = toggleSound();
+    toast(on ? "Sound on" : "Sound off");
+    render();
   });
 
   const walletBtn = app.querySelector<HTMLButtonElement>("[data-wallet]");
@@ -822,119 +1008,152 @@ type BuilderOpts = { mode: "post" } | { mode: "attack"; armyId: number };
 function openBuilder(opts: BuilderOpts) {
   let troops = [20, 20, 20, 20, 20];
   let selected: number | null = null;
+  let armyName = "";
   const target = opts.mode === "attack" ? state.armies[opts.armyId] : null;
 
   const backdrop = document.createElement("div");
   backdrop.className = "backdrop";
   document.body.appendChild(backdrop);
   const close = () => backdrop.remove();
+  const sum = () => troops.reduce((a, b) => a + b, 0);
 
-  const draw = () => {
-    const sum = troops.reduce((a, b) => a + b, 0);
-    backdrop.innerHTML = `
-    <div class="modal">
-      <h2>${target ? `Attack “${esc(target.name)}”` : "Post a defense"}</h2>
-      <p class="muted" style="margin:0">${
-        target
-          ? `Their army is encrypted. Streak: <b>${target.streak}</b>. Win 4 of 6 points — one random front counts double, ties go to them.`
-          : `Your army waits in the arena and fights anyone who attacks it, even while you're offline. <span class="posts-left">${state.postsLeft} of 3 defenses left today</span>`
-      }</p>
-      ${
-        target
-          ? ""
-          : `<label class="field"><span class="muted">Army name (shown publicly)</span><input id="army-name" maxlength="24" placeholder="e.g. Iron Wall" /></label>`
-      }
-      ${battleMap({
-        id: "builder",
-        troops,
-        selected,
-        interactive: true,
-        fog: [false, false, false, false, false],
-        className: "builder-map",
-      })}
-      <p class="muted map-hint">Tap a front on the map to select it · every square = 5 troops</p>
-      <div class="builder">
-        ${FRONTS.map(
-          (f, i) => `
-          <div class="front ${selected === i ? "sel" : ""}">
-            <div class="name">${f}</div>
-            <input type="number" min="0" max="100" value="${troops[i]}" data-front="${i}" />
-            <div class="steps"><button data-step="${i}" data-d="-5">−</button><button data-step="${i}" data-d="5">+</button></div>
-          </div>`,
-        ).join("")}
-      </div>
-      <div class="budget">
-        <span>Troops deployed</span>
-        <b class="${sum === TOTAL ? "ok" : "bad"}">${sum} / ${TOTAL}</b>
-      </div>
-      <div class="presets" style="margin-top:12px">
-        <button class="btn small ghost" data-preset="even">Even</button>
-        <button class="btn small ghost" data-preset="random">Random</button>
-        <button class="btn small ghost" data-preset="flank">Flank</button>
-        <button class="btn small ghost" data-preset="fill">Fill the rest</button>
-      </div>
-      <div class="modal-actions">
-        <button class="btn ghost" data-close>Cancel</button>
-        <button class="btn ${target ? "red" : ""}" data-go ${sum === TOTAL ? "" : "disabled"}>${
-          target ? "Encrypt & attack" : "Encrypt & post"
-        }</button>
-      </div>
-    </div>`;
+  const mapHtml = () =>
+    battleMap({
+      id: "builder",
+      troops,
+      selected,
+      interactive: true,
+      fog: [false, false, false, false, false],
+      className: "builder-map",
+    });
 
-    const nameInput = backdrop.querySelector<HTMLInputElement>("#army-name");
-    const savedName = (backdrop as any)._name ?? "";
-    if (nameInput) {
-      nameInput.value = savedName;
-      nameInput.addEventListener("input", () => ((backdrop as any)._name = nameInput.value));
-    }
+  // Update numbers, totals and the map without rebuilding the sliders (keeps dragging smooth).
+  const refresh = () => {
+    const total = sum();
+    backdrop.querySelector<HTMLElement>("#alloc")!.textContent = String(total);
+    const rem = backdrop.querySelector<HTMLElement>("#remain")!;
+    rem.textContent = String(TOTAL - total);
+    rem.className = total === TOTAL ? "ok" : "bad";
+    backdrop.querySelector<HTMLElement>(".alloc-bar i")!.style.width = `${Math.min(100, total)}%`;
+    backdrop.querySelector<HTMLElement>(".alloc-bar")!.classList.toggle("over", total > TOTAL);
+    troops.forEach((t, i) => {
+      const n = backdrop.querySelector<HTMLInputElement>(`[data-num="${i}"]`)!;
+      if (document.activeElement !== n) n.value = String(t);
+      backdrop.querySelector<HTMLInputElement>(`[data-range="${i}"]`)!.value = String(t);
+      backdrop.querySelector(`[data-row="${i}"]`)!.classList.toggle("sel", selected === i);
+    });
+    backdrop.querySelector<HTMLButtonElement>("[data-go]")!.disabled = total !== TOTAL;
+    backdrop.querySelector<HTMLElement>("#bmap")!.innerHTML = mapHtml();
+    bindMap();
+  };
+
+  const bindMap = () =>
     backdrop.querySelectorAll<SVGGElement>("[data-region]").forEach((g) =>
       g.addEventListener("click", () => {
         selected = Number(g.dataset.region);
-        draw();
-        backdrop.querySelector<HTMLInputElement>(`[data-front="${selected}"]`)?.focus();
+        play("click");
+        refresh();
+        backdrop.querySelector<HTMLInputElement>(`[data-range="${selected}"]`)?.focus();
       }),
     );
-    backdrop.querySelectorAll<HTMLInputElement>("[data-front]").forEach((inp) =>
-      inp.addEventListener("change", () => {
-        const v = Math.max(0, Math.min(100, Math.floor(Number(inp.value) || 0)));
-        troops[Number(inp.dataset.front)] = v;
-        draw();
-      }),
-    );
-    backdrop.querySelectorAll<HTMLButtonElement>("[data-step]").forEach((b) =>
-      b.addEventListener("click", () => {
-        const i = Number(b.dataset.step);
-        troops[i] = Math.max(0, Math.min(100, troops[i] + Number(b.dataset.d)));
-        selected = i;
-        draw();
-      }),
-    );
-    backdrop.querySelectorAll<HTMLButtonElement>("[data-preset]").forEach((b) =>
-      b.addEventListener("click", () => {
-        const p = b.dataset.preset;
-        if (p === "even") troops = [20, 20, 20, 20, 20];
-        if (p === "flank") troops = [35, 5, 5, 20, 35];
-        if (p === "random") troops = randomArmy();
-        if (p === "fill") {
-          const rest = TOTAL - troops.reduce((a, c) => a + c, 0);
-          const i = troops.indexOf(Math.min(...troops));
-          troops[i] = Math.max(0, troops[i] + rest);
+
+  backdrop.innerHTML = `
+  <div class="modal deploy">
+    <button class="close-x" data-close aria-label="Close">✕</button>
+    <div class="kicker">${icon("radar", 14)} Tactical deployment</div>
+    <h2 class="deploy-title">${target ? `Attack: ${esc(target.name)}` : "Deploy your troops"}</h2>
+    <p class="muted small">${
+      target
+        ? `Commander ${displayName(target.owner)} · streak ${target.streak}. Win 4 of 6 points — one random front is the High Ground and counts double. Ties go to the defender.`
+        : `Your army waits in the arena and fights anyone who attacks it, even while you're offline. <span class="posts-left">${state.postsLeft} of 3 defenses left today</span>`
+    }</p>
+    <div class="deploy-body">
+      <div id="bmap" class="deploy-map"></div>
+      <div class="deploy-panel">
+        ${
+          target
+            ? ""
+            : `<label class="field"><span class="lbl">Army name · public</span><input id="army-name" maxlength="24" placeholder="e.g. Iron Wall" /></label>`
         }
-        draw();
-      }),
-    );
-    backdrop.querySelector("[data-close]")!.addEventListener("click", close);
-    backdrop.querySelector("[data-go]")!.addEventListener("click", () => {
-      const name = ((backdrop as any)._name ?? "").trim();
-      if (!target && (name.length < 1 || name.length > 24)) {
-        toast("Give your army a name (1–24 characters).");
-        return;
+        <div class="alloc">
+          <div><span class="lbl">Troops allocated</span><b><span id="alloc">100</span> / ${TOTAL}</b></div>
+          <div><span class="lbl">Remaining</span><b id="remain" class="ok">0</b></div>
+        </div>
+        <div class="alloc-bar"><i></i></div>
+        <div class="front-rows">
+          ${FRONTS.map(
+            (f, i) => `
+            <div class="front-row" data-row="${i}">
+              <span class="fr-name">${f.toUpperCase()}</span>
+              <input type="range" min="0" max="100" step="1" value="${troops[i]}" data-range="${i}" aria-label="${f} troops" />
+              <input type="number" min="0" max="100" value="${troops[i]}" data-num="${i}" aria-label="${f} troops" />
+            </div>`,
+          ).join("")}
+        </div>
+        <div class="presets">
+          <button class="btn small ghost" data-preset="even">Equal distribution</button>
+          <button class="btn small ghost" data-preset="random">Random</button>
+          <button class="btn small ghost" data-preset="flank">Flank</button>
+          <button class="btn small ghost" data-preset="fill">Fill the rest</button>
+        </div>
+      </div>
+    </div>
+    <div class="deploy-foot">
+      <span class="muted small">${icon("lock", 13)} Your strategy never leaves the fog.</span>
+      <div class="modal-actions" style="margin:0">
+        <button class="btn ghost" data-cancel>Cancel</button>
+        <button class="btn ${target ? "red" : "gold"}" data-go>${target ? `${icon("sword", 16)} Encrypt & attack` : `${icon("shield", 16)} Encrypt & deploy`}</button>
+      </div>
+    </div>
+  </div>`;
+
+  const nameInput = backdrop.querySelector<HTMLInputElement>("#army-name");
+  nameInput?.addEventListener("input", () => (armyName = nameInput.value));
+  backdrop.querySelectorAll<HTMLInputElement>("[data-range]").forEach((r) =>
+    r.addEventListener("input", () => {
+      const i = Number(r.dataset.range);
+      troops[i] = Number(r.value);
+      selected = i;
+      refresh();
+    }),
+  );
+  backdrop.querySelectorAll<HTMLInputElement>("[data-num]").forEach((n) =>
+    n.addEventListener("input", () => {
+      const i = Number(n.dataset.num);
+      troops[i] = Math.max(0, Math.min(100, Math.floor(Number(n.value) || 0)));
+      selected = i;
+      refresh();
+    }),
+  );
+  backdrop.querySelectorAll<HTMLButtonElement>("[data-preset]").forEach((b) =>
+    b.addEventListener("click", () => {
+      const p = b.dataset.preset;
+      if (p === "even") troops = [20, 20, 20, 20, 20];
+      if (p === "flank") troops = [35, 5, 5, 20, 35];
+      if (p === "random") troops = randomArmy();
+      if (p === "fill") {
+        const rest = TOTAL - sum();
+        const i = selected ?? troops.indexOf(Math.min(...troops));
+        troops[i] = Math.max(0, Math.min(100, troops[i] + rest));
       }
-      if (target) attackFlow(backdrop, target, troops);
-      else postFlow(backdrop, name, troops);
-    });
-  };
-  draw();
+      play("click");
+      refresh();
+    }),
+  );
+  backdrop.querySelector("[data-close]")!.addEventListener("click", close);
+  backdrop.querySelector("[data-cancel]")!.addEventListener("click", close);
+  backdrop.querySelector("[data-go]")!.addEventListener("click", () => {
+    const name = armyName.trim();
+    if (!target && (name.length < 1 || name.length > 24)) {
+      toast("Give your army a name (1–24 characters).");
+      nameInput?.focus();
+      return;
+    }
+    play("encrypt");
+    if (target) attackFlow(backdrop, target, troops);
+    else postFlow(backdrop, name, troops);
+  });
+  refresh();
 }
 
 function randomArmy() {
@@ -1077,38 +1296,47 @@ function showVerdict(backdrop: HTMLElement, battleId: number) {
   const b = state.battles.find((x) => x.id === battleId)!;
   const mine = loadAttackTroops(battleId);
   const iAmAttacker = same(b.attacker, state.account);
-  const iWon = iAmAttacker ? b.attackerWon : !b.attackerWon;
   const army = state.armies[b.armyId];
   const iDefend = same(army?.owner ?? "", state.account);
   const youAre = iAmAttacker || iDefend;
+  const iWon = iAmAttacker ? b.attackerWon : !b.attackerWon;
   const showMine = !!(mine && iAmAttacker);
 
-  // Timeline: five clashes in the fog, then the High Ground, then the stamp.
-  const START = 400;
-  const HG_AT = START + FRONTS.length * CLASH_STEP_MS;
-  const STAMP_AT = HG_AT + 800;
-  const verdictText = youAre ? (iWon ? "VICTORY" : "DEFEAT") : b.attackerWon ? "ATTACKER WINS" : "DEFENSE HOLDS";
-  const verdictClass = youAre ? (iWon ? "win" : "loss") : b.attackerWon ? "win" : "loss";
+  // Four phases: engagement → five clashes in the fog → High Ground → verdict.
+  const ENGAGE_END = 1300;
+  const START = ENGAGE_END + 200;
+  const RESOLVED_AT = START + FRONTS.length * CLASH_STEP_MS;
+  const HG_AT = RESOLVED_AT;
+  const VERDICT_AT = HG_AT + 1100;
+  const verdictText = youAre ? (iWon ? "Victory" : "Defeat") : b.attackerWon ? "Attacker wins" : "Defense holds";
+  const verdictClass = youAre ? (iWon ? "win" : "loss") : "neutral";
+  const atkSeed = `atk:${b.attacker}`;
+  const defSeed = `${army?.id}:${army?.owner}`;
+  const winnerEmblem = b.attackerWon ? emblem(atkSeed, 96) : emblem(defSeed, 96);
+  const winnerName = b.attackerWon ? displayName(b.attacker) : esc(army?.name ?? "");
 
-  const log = [
-    ...FRONTS.map(
-      (f, i) =>
-        [START + i * CLASH_STEP_MS, `⚔ Clash at <b>${f}</b>${showMine ? ` — you sent <b>${mine![i]}</b>` : ""} … the fog keeps the outcome.`] as const,
-    ),
-    [HG_AT, `⛰ The High Ground was <b class="hgtxt">${FRONTS[b.highGround]}</b> — it counted double.`] as const,
-    [
-      STAMP_AT,
-      `🏁 ${b.attackerWon ? "The attacker scored 4+ of 6 points and broke the defense." : "The defense held: the attacker scored under 4 of 6 points."}${
-        iDefend ? " Read your private war report in “My armies”." : ""
-      }`,
-    ] as const,
+  const captions = [
+    [200, "Armies encrypted"],
+    [RESOLVED_AT - 200, "Battle resolved"],
+    [HG_AT + 300, `High Ground: ${FRONTS[b.highGround]} · 2×`],
   ];
 
   backdrop.innerHTML = `
-  <div class="modal wide">
-    <div class="verdict">
-      <div class="muted">Battle #${battleId} · ${who(b.attacker)} vs “${esc(army?.name ?? "")}”</div>
-      <div class="stamp-slot"><h2 class="stamp ${verdictClass}" style="animation-delay:${STAMP_AT}ms">${verdictText}</h2></div>
+  <div class="modal wide verdict-modal">
+    <button class="close-x" data-close aria-label="Close">✕</button>
+    <div class="engage">
+      <div class="side atk">
+        ${emblem(atkSeed, 64)}
+        <div><span class="lbl">Attacker</span><b>${displayName(b.attacker)}</b></div>
+      </div>
+      <div class="vs">VS</div>
+      <div class="side def">
+        <div><span class="lbl">Defense</span><b>${esc(army?.name ?? "")}</b><small>${displayName(army?.owner ?? "")}</small></div>
+        ${emblem(defSeed, 64)}
+      </div>
+    </div>
+    <div class="captions">
+      ${captions.map(([t, c]) => `<span style="animation-delay:${t}ms">${c}</span>`).join("")}
     </div>
     <div class="duel">
       <figure>
@@ -1118,26 +1346,55 @@ function showVerdict(backdrop: HTMLElement, battleId: number) {
           fog: showMine ? [false, false, false, false, false] : [true, true, true, true, true],
           highGround: b.highGround,
           clashFrom: START,
+          compact: true,
         })}
-        <figcaption>${showMine ? "Your attack <span class=\"muted\">(kept only in this browser)</span>" : "Attacker · encrypted"}</figcaption>
+        <figcaption>${showMine ? `Your attack <span class="muted">(kept only in this browser)</span>` : "Attacker · encrypted"}</figcaption>
       </figure>
-      <div class="vs">VS</div>
       <figure>
-        ${battleMap({ id: `v-def-${battleId}`, fog: [true, true, true, true, true], highGround: b.highGround, clashFrom: START })}
-        <figcaption>“${esc(army?.name ?? "")}” · encrypted forever</figcaption>
+        ${battleMap({ id: `v-def-${battleId}`, fog: [true, true, true, true, true], highGround: b.highGround, clashFrom: START, compact: true })}
+        <figcaption>${esc(army?.name ?? "")} · encrypted forever</figcaption>
       </figure>
     </div>
-    <ul class="battle-log">
-      ${log.map(([t, html]) => `<li style="animation-delay:${t}ms">${html}</li>`).join("")}
-    </ul>
-    <p class="muted" style="font-size:12px;text-align:center">Only two facts left the fog: the winner and the High Ground. Troops, per-front results and the score stay encrypted.</p>
-    <div class="modal-actions"><button class="btn" data-close>Back to the arena</button></div>
+    <div class="verdict-screen ${verdictClass}" style="animation-delay:${VERDICT_AT}ms">
+      <div class="vs-emblem">${winnerEmblem}</div>
+      <h2 class="verdict-word">${verdictText}</h2>
+      <div class="verdict-who">${b.attackerWon ? "The defense was broken by" : "The line was held by"} <b>${winnerName}</b></div>
+      <div class="verified">${icon("check", 14)} Verdict verified · troop data remains encrypted</div>
+      ${iDefend ? `<div class="muted small">Your private war report is in “My armies”.</div>` : ""}
+    </div>
+    <details class="uth">
+      <summary>${icon("search", 15)} Under the hood <span class="muted">— how this verdict was produced</span></summary>
+      <div class="uth-body">
+        <table class="uth-table">
+          <thead><tr><th>Value</th><th>On-chain handle</th><th>Decrypted by Zama's KMS</th></tr></thead>
+          <tbody>
+            <tr><td>Attacker won?</td><td class="mono cipher" title="${b.attackerWonHandle}">${shortHandle(b.attackerWonHandle)}</td><td class="clear">${b.attackerWon}</td></tr>
+            <tr><td>High Ground</td><td class="mono cipher" title="${b.highGroundHandle}">${shortHandle(b.highGroundHandle)}</td><td class="clear">${b.highGround} (${FRONTS[b.highGround]})</td></tr>
+            <tr><td>Defender's war report</td><td class="mono cipher" title="${b.reportHandle}">${shortHandle(b.reportHandle)}</td><td>${icon("lock", 12)} defender only</td></tr>
+          </tbody>
+        </table>
+        <p class="muted small">The attack transaction ran the whole battle on ciphertexts — look for the events from Zama's coprocessor. The verdict transaction carried the KMS signatures, checked on-chain by <code>FHE.checkSignatures</code>.</p>
+        <p>${txLink(state.txs.attack.get(battleId), "Attack transaction")} ${txLink(state.txs.verdict.get(battleId), "Verdict transaction")} ${addrLink(ZAMA_COPROCESSOR, "Zama coprocessor")}</p>
+      </div>
+    </details>
+    <div class="modal-actions">
+      <button class="btn ghost" data-replay>Replay</button>
+      <button class="btn gold" data-close2>Back to the arena</button>
+    </div>
   </div>`;
-  backdrop.querySelector("[data-close]")!.addEventListener("click", () => {
+
+  FRONTS.forEach((_, i) => play("clash", START + i * CLASH_STEP_MS));
+  play("highground", HG_AT);
+  play(youAre ? (iWon ? "win" : "lose") : "win", VERDICT_AT);
+
+  const done = () => {
     backdrop.remove();
     state.tab = "battles";
     render();
-  });
+  };
+  backdrop.querySelector("[data-close]")!.addEventListener("click", done);
+  backdrop.querySelector("[data-close2]")!.addEventListener("click", done);
+  backdrop.querySelector("[data-replay]")!.addEventListener("click", () => showVerdict(backdrop, battleId));
 }
 
 // ---------------------------------------------------------------------------
@@ -1198,6 +1455,7 @@ render();
 if (CONTRACT_ADDRESS) {
   loadAll()
     .then(render)
+    .then(() => loadTxHashes().then(render).catch(() => {}))
     .catch((e) => {
       state.loading = false;
       render();
