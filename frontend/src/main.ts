@@ -176,6 +176,19 @@ function writeContract() {
   return new Contract(CONTRACT_ADDRESS, artifact.abi, state.signer);
 }
 
+/**
+ * Sends a transaction without depending on the wallet's own node: gas is estimated on a public
+ * Sepolia RPC (which also returns clear revert reasons), the wallet only signs and broadcasts,
+ * and the receipt is awaited on the public RPC too. Works the same with MetaMask, Rabby, etc.
+ */
+async function send(method: string, ...args: unknown[]) {
+  const c = writeContract();
+  const data = c.interface.encodeFunctionData(method, args);
+  const gas = await readProvider.estimateGas({ from: state.account, to: CONTRACT_ADDRESS, data });
+  const tx = await c[method](...args, { gasLimit: (gas * 13n) / 10n });
+  return { tx, wait: async () => (await readProvider.waitForTransaction(tx.hash, 1, 300_000)) ?? (await tx.wait()) };
+}
+
 function toast(msg: string) {
   const el = document.createElement("div");
   el.className = "toast";
@@ -319,7 +332,7 @@ function openNameModal(then?: () => void) {
     save.disabled = true;
     save.textContent = "Confirm in wallet…";
     try {
-      await (await writeContract().setName(input.value.trim())).wait();
+      await (await send("setName", input.value.trim())).wait();
       backdrop.remove();
       await loadAll();
       render();
@@ -784,7 +797,7 @@ function openProfile(addr: string) {
     btn.disabled = true;
     btn.textContent = "Confirm in wallet…";
     try {
-      await (await writeContract().setProfileHidden(!isHidden)).wait();
+      await (await send("setProfileHidden", !isHidden)).wait();
       await loadAll();
       close();
       render();
@@ -1305,7 +1318,7 @@ async function handle(act: string, id: number, btn: HTMLButtonElement) {
     if (act === "retire") {
       if (!confirm("Retire this army? It will be removed from the arena for good and can no longer be attacked. Past battles stay in the war log.")) return;
       btn.disabled = true;
-      await (await writeContract().retireArmy(id)).wait();
+      await (await send("retireArmy", id)).wait();
       toast("Army retired · removed from the arena.");
       await loadAll();
       // The RPC can lag a block behind: make sure the retired card disappears right away.
@@ -1571,7 +1584,7 @@ async function postFlow(backdrop: HTMLElement, name: string, troops: number[], a
     await ensureSepolia();
     const { handles, proof } = await encryptArmy(CONTRACT_ADDRESS, state.account, troops);
     p.next();
-    const tx = asBot ? await writeContract().postTrainingArmy(name, handles, proof) : await writeContract().postArmy(name, handles, proof);
+    const tx = asBot ? await send("postTrainingArmy", name, handles, proof) : await send("postArmy", name, handles, proof);
     p.next();
     await tx.wait();
     backdrop.remove();
@@ -1603,7 +1616,7 @@ async function attackFlow(backdrop: HTMLElement, target: ArmyView, troops: numbe
     const { handles, proof } = await encryptArmy(CONTRACT_ADDRESS, state.account, troops);
     p.next();
     const c = writeContract();
-    const tx = await c.attack(target.id, handles, proof);
+    const tx = await send("attack", target.id, handles, proof);
     p.next();
     const receipt = await tx.wait();
     const log = receipt.logs
@@ -1620,7 +1633,7 @@ async function attackFlow(backdrop: HTMLElement, target: ArmyView, troops: numbe
     p.next();
     const verdict = await decryptWithRetry(battleId);
     p.next();
-    await (await c.resolveBattle(battleId, verdict.abiEncodedClearValues, verdict.decryptionProof)).wait();
+    await (await send("resolveBattle", battleId, verdict.abiEncodedClearValues, verdict.decryptionProof)).wait();
     await loadAll();
     showVerdict(backdrop, battleId);
   } catch (e) {
@@ -1660,7 +1673,7 @@ async function resolveFlow(battleId: number) {
     }
     const verdict = await decryptWithRetry(battleId);
     p.next();
-    await (await writeContract().resolveBattle(battleId, verdict.abiEncodedClearValues, verdict.decryptionProof)).wait();
+    await (await send("resolveBattle", battleId, verdict.abiEncodedClearValues, verdict.decryptionProof)).wait();
     await loadAll();
     showVerdict(backdrop, battleId);
   } catch (e) {
