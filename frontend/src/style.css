@@ -783,3 +783,24 @@ button.my-rank:hover { border-color: var(--gold-2); transform: translateY(-1px);
 .classified.bot { white-space: nowrap; }
 .hx-title { white-space: nowrap; font-size: clamp(22px, 4.6vw, 46px) !important; }
 .hx-ch { display: inline-block; text-align: center; overflow: hidden; vertical-align: top; }
+.error.ceasefire { color: #e9d9b0; background: rgba(217, 170, 70, .08); border: 1px solid rgba(217, 170, 70, .35); border-radius: 8px; padding: 10px 12px; line-height: 1.5; }
+
+/* Arena "Training" switch & war log filter */
+.head-actions { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; justify-content: flex-end; }
+.switch { display: inline-flex; align-items: center; gap: 10px; padding: 7px 12px 7px 8px; border-radius: 999px; border: 1px solid rgba(143, 176, 232, .3); background: rgba(20, 28, 36, .85); color: #c9d6ee; cursor: pointer; font: 600 13px/1 Rajdhani, sans-serif; letter-spacing: .1em; text-transform: uppercase; transition: border-color .15s, background .15s; }
+.switch:hover { border-color: rgba(143, 176, 232, .6); }
+.sw-track { position: relative; width: 34px; height: 18px; border-radius: 999px; background: #2a333d; transition: background .2s; flex: none; }
+.sw-knob { position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 50%; background: #9aa4ae; transition: transform .2s, background .2s; }
+.switch.on { border-color: rgba(143, 176, 232, .6); background: rgba(143, 176, 232, .1); }
+.switch.on .sw-track { background: rgba(143, 176, 232, .45); }
+.switch.on .sw-knob { transform: translateX(16px); background: #e6eefb; box-shadow: 0 0 8px rgba(143, 176, 232, .8); }
+.sw-label small { margin-left: 4px; font: 700 10px/1 "JetBrains Mono", monospace; letter-spacing: .06em; color: #0b1118; background: #8fb0e8; padding: 2px 5px; border-radius: 4px; vertical-align: 1px; }
+.switch:not(.on) .sw-label small { background: #3a434d; color: #b9c0c7; }
+.seg { display: inline-flex; gap: 4px; padding: 4px; margin: 4px 0 14px; border-radius: 10px; border: 1px solid rgba(217, 170, 70, .2); background: rgba(20, 28, 36, .85); }
+.seg-btn { padding: 8px 14px; border-radius: 7px; border: 0; background: transparent; color: #aab2bb; font: 600 13px/1 Rajdhani, sans-serif; letter-spacing: .1em; text-transform: uppercase; cursor: pointer; }
+.seg-btn small { margin-left: 6px; font: 600 11px/1 "JetBrains Mono", monospace; opacity: .75; }
+.seg-btn:hover:not(:disabled):not(.on) { color: #e5e7eb; }
+.seg-btn.on { background: var(--gold); color: #0b1015; }
+.seg-btn:disabled { opacity: .4; cursor: default; }
+.army-cap { margin-left: 8px; padding: 3px 8px; border-radius: 6px; font: 600 13px/1 "JetBrains Mono", monospace; letter-spacing: .04em; color: var(--gold); border: 1px solid rgba(217, 170, 70, .4); vertical-align: 4px; }
+.army-cap.full { color: var(--red); border-color: rgba(214, 83, 70, .55); }

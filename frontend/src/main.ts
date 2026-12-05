@@ -69,7 +69,15 @@ const state = {
   resolveOrder: new Map<number, number>(), // battleId -> block*1e5 + logIndex of its verdict
   postsLeft: 3,
   trainer: "" as string, // deployer address: the only one allowed to post training bots
-  page: 1, // arena page (15 cards per page)
+  page: 1, // arena page (16 cards per page)
+  showBots: (() => {
+    try {
+      return localStorage.getItem("fof:showBots") !== "0";
+    } catch {
+      return true;
+    }
+  })(), // arena "Training" switch: show or hide BOT cards
+  logMine: false, // war log filter: false = all battles, true = only battles I fought in
   // Transaction hashes found in the contract's event history, for Etherscan links.
   txs: { army: new Map<number, string>(), attack: new Map<number, string>(), verdict: new Map<number, string>() },
   loading: true,
@@ -83,7 +91,7 @@ const PREVIEW = import.meta.env.VITE_PREVIEW === "1";
 // from this browser's deploy screen is used, so the game can be tried right away.
 function storedAddress() {
   try {
-    return localStorage.getItem("fof5:deployed") ?? "";
+    return localStorage.getItem("fof6:deployed") ?? "";
   } catch {
     return "";
   }
@@ -106,6 +114,9 @@ const pointsOf = (a: string) => state.players.find((p) => same(p.address, a))?.p
 const nameOf = (a: string) => state.names.get(a.toLowerCase()) ?? "";
 const displayName = (a: string) => esc(nameOf(a) || "Unnamed soldier");
 const TRAINER_NAME = "Training Command";
+const MAX_ACTIVE = 9;
+/** Active real armies of the connected player (training bots don't count toward the cap). */
+const myActive = () => state.armies.filter((a) => a.active && !a.training && same(a.owner, state.account)).length;
 const isTrainer = () => same(state.trainer, state.account);
 const isBotBattle = (b: BattleView) => !!state.armies[b.armyId]?.training;
 /** Commander line for an army: bots belong to "Training Command", never to a player profile. */
@@ -210,6 +221,7 @@ const ERRORS: Record<string, string> = {
   InvalidName: "Names are 3–16 characters: letters, digits, spaces, _ and -.",
   NameTaken: "That name is already taken.",
   DailyLimit: "You've posted 3 defenses today. The limit resets at 00:00 UTC.",
+  TooManyArmies: "You already command 9 active armies — the maximum. Retire one in “My armies” to make room for a new one.",
 };
 
 const WALLET_RPC_HELP =
@@ -985,19 +997,26 @@ const PER_PAGE = 16; // 4 rows of 4 cards
 function arenaView() {
   // Newest first; bots and players share one grid (bots carry a BOT tag).
   // (a freshly posted army is always the highest id, so it lands first without a reload)
-  const all = state.armies.filter((a) => a.active).sort((a, b) => b.id - a.id);
+  const all = state.armies.filter((a) => a.active && (state.showBots || !a.training)).sort((a, b) => b.id - a.id);
+  const bots = state.armies.filter((a) => a.active && a.training).length;
   const pages = Math.max(1, Math.ceil(all.length / PER_PAGE));
   state.page = Math.min(Math.max(1, state.page), pages);
   const list = all.slice((state.page - 1) * PER_PAGE, state.page * PER_PAGE);
   return `
   <div class="section-head">
     <div><h2>Defenses in the arena</h2><p class="muted small">Choose your target. Every army hides in the fog — outthink the commander, because you'll never see the numbers.</p></div>
-    <button class="btn gold" data-act="post">${icon("shield", 16)} Deploy army</button>
+    <div class="head-actions">
+      <button class="switch ${state.showBots ? "on" : ""}" data-toggle="bots" role="switch" aria-checked="${state.showBots}" title="Show or hide training bots (no points)">
+        <span class="sw-track"><span class="sw-knob"></span></span>
+        <span class="sw-label">Training <small>${bots} BOT</small></span>
+      </button>
+      <button class="btn gold" data-act="post">${icon("shield", 16)} Deploy army</button>
+    </div>
   </div>
   ${
     list.length
       ? `<div class="grid arena-grid">${list.map((a) => armyCard(a, same(a.owner, state.account))).join("")}</div>${pager(state.page, pages)}`
-      : `<div class="empty">No armies yet. Be the first to deploy a defense.</div>`
+      : `<div class="empty">${!state.showBots && bots ? "No player armies yet. Switch on Training to practice against the bots." : "No armies yet. Be the first to deploy a defense."}</div>`
   }
 `;
 }
@@ -1018,7 +1037,7 @@ function mineView() {
   const list = state.armies.filter((a) => same(a.owner, state.account) && a.active).sort((a, b) => b.id - a.id);
   return `
   <div class="section-head">
-    <div><h2>My armies</h2><p class="muted small">Only you can see your troops — your wallet signs a request, and Zama's KMS re-encrypts the numbers for your browser alone.</p></div>
+    <div><h2>My armies <span class="army-cap ${myActive() >= MAX_ACTIVE ? "full" : ""}" title="Active armies — retire one to post more when full">${myActive()} / ${MAX_ACTIVE}</span></h2><p class="muted small">Only you can see your troops — your wallet signs a request, and Zama's KMS re-encrypts the numbers for your browser alone.</p></div>
     <button class="btn gold" data-act="post">${icon("shield", 16)} Deploy army</button>
   </div>
   ${
@@ -1030,13 +1049,21 @@ function mineView() {
 
 function battlesView() {
   if (!state.battles.length) return `<div class="empty">No battles yet. The fog is quiet.</div>`;
+  const mine = (b: BattleView) => same(b.attacker, state.account) || same(state.armies[b.armyId]?.owner ?? "", state.account);
+  const shown = state.logMine && state.account ? state.battles.filter(mine) : state.battles;
+  const filter = `<div class="seg" role="tablist" aria-label="Filter battles">
+    <button class="seg-btn ${!state.logMine ? "on" : ""}" data-logfilter="all" role="tab" aria-selected="${!state.logMine}">All battles <small>${state.battles.length}</small></button>
+    <button class="seg-btn ${state.logMine ? "on" : ""}" data-logfilter="mine" role="tab" aria-selected="${state.logMine}" ${state.account ? "" : 'disabled title="Connect your wallet to see your battles"'}>My battles <small>${state.account ? state.battles.filter(mine).length : 0}</small></button>
+  </div>`;
   const armyName = (id: number) => {
     const a = state.armies[id];
     return a ? `<span class="inline-emblem">${emblem(`${a.id}:${a.owner}`, 22)}<b>${esc(a.name)}</b></span>` : `#${id}`;
   };
+  if (!shown.length) return `${filter}<div class="empty">You haven't fought any battles yet. Pick a target in the arena.</div>`;
   return `
+  ${filter}
   <div class="war-log">
-    ${state.battles
+    ${shown
       .map((b) => {
         const army = state.armies[b.armyId];
         const iDefend = army && same(army.owner, state.account);
@@ -1240,6 +1267,20 @@ function bind() {
       handle(b.dataset.act!, Number(b.dataset.id), b);
     }),
   );
+  app.querySelector<HTMLButtonElement>("[data-toggle='bots']")?.addEventListener("click", () => {
+    state.showBots = !state.showBots;
+    state.page = 1;
+    try {
+      localStorage.setItem("fof:showBots", state.showBots ? "1" : "0");
+    } catch {}
+    render();
+  });
+  app.querySelectorAll<HTMLButtonElement>("[data-logfilter]").forEach((b) =>
+    b.addEventListener("click", () => {
+      state.logMine = b.dataset.logfilter === "mine";
+      render();
+    }),
+  );
   app.querySelectorAll<HTMLButtonElement>("[data-page]").forEach((b) =>
     b.addEventListener("click", () => {
       state.page = Number(b.dataset.page);
@@ -1325,6 +1366,7 @@ async function handle(act: string, id: number, btn: HTMLButtonElement) {
     if ((act === "post" || act === "attack") && !nameOf(state.account)) {
       return openNameModal(() => handle(act, id, btn));
     }
+    if (act === "post" && !isTrainer() && myActive() >= MAX_ACTIVE) return toast(ERRORS.TooManyArmies);
     if (act === "post" && state.postsLeft <= 0 && !isTrainer()) return toast(ERRORS.DailyLimit);
     if (act === "post") return openBuilder({ mode: "post" });
     if (act === "attack") return openBuilder({ mode: "attack", armyId: id });
@@ -1456,7 +1498,7 @@ function openBuilder(opts: BuilderOpts) {
         ? target.training
           ? `Commander ${TRAINER_NAME} · BOT. Win 4 of 6 points — one random front is the High Ground and counts double. Ties go to the defender.`
           : `Commander ${displayName(target.owner)} · streak ${target.streak}. Win 4 of 6 points — one random front is the High Ground and counts double. Ties go to the defender.`
-        : `Your army waits in the arena and fights anyone who attacks it, even while you're offline. <span class="posts-left">${state.postsLeft} of 3 defenses left today</span>`
+        : `Your army waits in the arena and fights anyone who attacks it, even while you're offline. <span class="posts-left">${state.postsLeft} of 3 defenses left today · ${myActive()} / ${MAX_ACTIVE} active armies</span>`
     }</p>
     ${
       target?.training
@@ -1554,6 +1596,7 @@ function openBuilder(opts: BuilderOpts) {
     play("encrypt");
     if (PREVIEW) return toast("Design preview: encryption and transactions are off.");
     if (target) attackFlow(backdrop, target, troops);
+    else if (!asBot && myActive() >= MAX_ACTIVE) toast(ERRORS.TooManyArmies);
     else if (!asBot && state.postsLeft <= 0) toast(ERRORS.DailyLimit);
     else postFlow(backdrop, name, troops, asBot);
   });
@@ -1574,7 +1617,7 @@ function progress(backdrop: HTMLElement, title: string, steps: string[]) {
       <ul class="steps-log">
         ${steps.map((s, i) => `<li class="${i < current ? "done" : i === current ? "now" : ""}">${s}</li>`).join("")}
       </ul>
-      ${error ? `<div class="error">${esc(error)}</div><div class="modal-actions"><button class="btn ghost" data-close>Close</button></div>` : ""}
+      ${error ? `<div class="error ${error.startsWith("Temporary ceasefire") ? "ceasefire" : ""}">${esc(error)}</div><div class="modal-actions"><button class="btn ghost" data-close>Close</button></div>` : ""}
     </div>`;
     backdrop.querySelector("[data-close]")?.addEventListener("click", () => backdrop.remove());
   };
@@ -1625,6 +1668,7 @@ async function attackFlow(backdrop: HTMLElement, target: ArmyView, troops: numbe
     "Asking Zama's KMS for the verdict (only winner + high ground)",
     "Confirm publishing the verdict in your wallet",
   ]);
+  let battleId = -1; // set once the battle exists on-chain
   try {
     await ensureSepolia();
     const { handles, proof } = await encryptArmy(CONTRACT_ADDRESS, state.account, troops);
@@ -1642,7 +1686,7 @@ async function attackFlow(backdrop: HTMLElement, target: ArmyView, troops: numbe
         }
       })
       .find((l: any) => l?.name === "BattleStarted");
-    const battleId = Number(log.args.battleId);
+    battleId = Number(log.args.battleId);
     saveAttackTroops(battleId, troops);
     p.next();
     const verdict = await decryptWithRetry(battleId);
@@ -1651,17 +1695,36 @@ async function attackFlow(backdrop: HTMLElement, target: ArmyView, troops: numbe
     await loadAll();
     showVerdict(backdrop, battleId);
   } catch (e) {
-    p.fail(e);
+    if (battleId >= 0) {
+      // The battle itself happened; only fetching or publishing the verdict hiccuped.
+      if (friendlyError(e) === ERRORS.AlreadyResolved) {
+        await loadAll().catch(() => {});
+        return showVerdict(backdrop, battleId);
+      }
+      p.fail(new Error(CEASEFIRE));
+    } else p.fail(e);
     loadAll().then(render).catch(() => {});
   }
 }
 
+const CEASEFIRE =
+  "Temporary ceasefire. Your attack was fought on-chain and its result is sealed, but the verdict couldn't be fetched just now. " +
+  "Open the War Log and press “Reveal verdict” on this battle to see the final outcome — nothing is lost.";
+
 async function decryptWithRetry(battleId: number) {
-  const b = await readContract().getBattle(battleId);
+  let b: any = null;
   let lastErr: unknown;
-  // The coprocessors need a few seconds after the block to finish the FHE computation.
+  // Nodes can lag a block behind (the battle may look "unknown" for a moment), and the
+  // coprocessors need a few seconds to finish the FHE computation: retry both.
   for (let i = 0; i < 30; i++) {
     try {
+      if (!b) {
+        try {
+          b = await readContract().getBattle(battleId);
+        } catch {
+          b = await new Contract(CONTRACT_ADDRESS, artifact.abi, readProvider).getBattle(battleId);
+        }
+      }
       return await publicDecryptBattle([b.attackerWon, b.highGround]);
     } catch (e) {
       lastErr = e;
@@ -1855,7 +1918,7 @@ function showVerdict(backdrop: HTMLElement, battleId: number) {
 // ---------------------------------------------------------------------------
 
 function renderDeploy() {
-  const deployed = localStorage.getItem("fof5:deployed") ?? "";
+  const deployed = localStorage.getItem("fof6:deployed") ?? "";
   app.innerHTML = `
   <div class="wrap">
     ${header()}
@@ -1891,7 +1954,7 @@ function renderDeploy() {
       const contract = await factory.deploy();
       status.textContent = "Waiting for Sepolia to include it…";
       await contract.waitForDeployment();
-      localStorage.setItem("fof5:deployed", await contract.getAddress());
+      localStorage.setItem("fof6:deployed", await contract.getAddress());
       renderDeploy();
     } catch (e) {
       status.textContent = friendlyError(e);
