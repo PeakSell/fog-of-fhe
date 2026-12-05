@@ -173,6 +173,44 @@ describe("FogOfFHE", function () {
     });
   });
 
+  describe("training armies", function () {
+    async function postBot(army: Army, name = "Bot Alpha") {
+      const { handles, proof } = await encryptArmy(deployer, army);
+      await (await game.connect(deployer).postTrainingArmy(name, handles, proof)).wait();
+      return Number(await game.armyCount()) - 1;
+    }
+
+    it("only the trainer (deployer) can post them, with no daily limit", async function () {
+      expect(await game.trainer()).to.eq(deployer.address);
+      const enc = await encryptArmy(alice, [20, 20, 20, 20, 20]);
+      await expect(game.connect(alice).postTrainingArmy("Fake bot", enc.handles, enc.proof)).to.be.revertedWithCustomError(
+        game,
+        "NotTrainer",
+      );
+      for (let i = 0; i < 5; i++) await postBot([20, 20, 20, 20, 20], `Bot ${i}`);
+      const a = await game.getArmy(4);
+      expect(a.training).to.eq(true);
+      expect(await game.postsLeftToday(deployer.address)).to.eq(3);
+    });
+
+    it("battles against bots change no points or stats and can be repeated", async function () {
+      const bot = await postBot([5, 5, 5, 5, 80]);
+      const win = await resolve(await attack(bob, bot, [6, 6, 6, 6, 76]));
+      expect(win.attackerWonClear).to.eq(true);
+      const loss = await resolve(await attack(bob, bot, [5, 5, 5, 5, 80])); // tie -> bot holds
+      expect(loss.attackerWonClear).to.eq(false);
+      expect(await game.points(bob.address)).to.eq(0n);
+      expect(await game.points(deployer.address)).to.eq(0n);
+      expect(await game.attackWins(bob.address)).to.eq(0);
+      expect(await game.attackLosses(bob.address)).to.eq(0);
+      const army = await game.getArmy(bot);
+      expect(army.defenses).to.eq(0);
+      expect(army.falls).to.eq(0);
+      expect(army.streak).to.eq(0);
+      expect(await game.hasAttacked(bot, bob.address)).to.eq(false);
+    });
+  });
+
   describe("battles", function () {
     it("an invalid defender always falls", async function () {
       const weak = await post(carol, [90, 90, 90, 90, 90], "Cheater"); // sums to 450 -> invalid
