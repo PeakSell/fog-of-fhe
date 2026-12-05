@@ -3,6 +3,24 @@
 // Index order matches FRONTS in config.ts: North, East, Center, West, South.
 
 import { FRONTS } from "./config";
+import terrainImg from "./assets/terrain.webp";
+import fxFlash from "./assets/fx/flash.webp";
+import fxShock from "./assets/fx/shockwave.webp";
+import fxSmoke from "./assets/fx/smoke.webp";
+import fxSparks from "./assets/fx/sparks.webp";
+import emblemGreen from "./assets/emblems/green-chevrons.webp";
+import emblemBlue from "./assets/emblems/blue-eye.webp";
+import emblemSteel from "./assets/emblems/steel-chevrons.webp";
+import emblemRed from "./assets/emblems/red-star.webp";
+import rkRecruit from "./assets/ranks/recruit.webp";
+import rkPrivate from "./assets/ranks/private.webp";
+import rkCorporal from "./assets/ranks/corporal.webp";
+import rkSergeant from "./assets/ranks/sergeant.webp";
+import rkLieutenant from "./assets/ranks/lieutenant.webp";
+import rkCaptain from "./assets/ranks/captain.webp";
+import rkMajor from "./assets/ranks/major.webp";
+import rkColonel from "./assets/ranks/colonel.webp";
+import rkGeneral from "./assets/ranks/general.webp";
 
 interface Region {
   path: string;
@@ -28,88 +46,6 @@ function rng(seed: number) {
     return s / 4294967296;
   };
 }
-
-function north() {
-  const r = rng(7);
-  let out = `<rect x="140" y="0" width="200" height="125" fill="#39424c"/>`;
-  const peaks = [
-    [168, 70, 30],
-    [205, 52, 38],
-    [252, 60, 34],
-    [298, 48, 40],
-    [322, 78, 22],
-    [186, 104, 24],
-    [232, 100, 28],
-    [280, 104, 26],
-  ];
-  for (const [x, y, w] of peaks) {
-    const h = w * (0.9 + r() * 0.3);
-    out += `<path d="M${x - w},${y + h * 0.55} L${x},${y - h * 0.45} L${x + w},${y + h * 0.55} Z" fill="#4b5560" stroke="#2a3138" stroke-width="1"/>`;
-    out += `<path d="M${x - w * 0.36},${y - h * 0.45 + h * 0.36} L${x},${y - h * 0.45} L${x + w * 0.36},${y - h * 0.45 + h * 0.36} L${x + w * 0.12},${y - h * 0.45 + h * 0.3} L${x - w * 0.08},${y - h * 0.45 + h * 0.4} Z" fill="#dfe6ec" opacity=".92"/>`;
-    out += `<path d="M${x},${y - h * 0.45} L${x + w},${y + h * 0.55} L${x + w * 0.2},${y + h * 0.55} Z" fill="#000" opacity=".18"/>`;
-  }
-  return out;
-}
-
-function east() {
-  const r = rng(11);
-  let out = `<rect x="330" y="90" width="145" height="170" fill="#4a4438"/>`;
-  for (let i = 0; i < 14; i++) {
-    const x = 345 + r() * 115;
-    const y = 108 + r() * 140;
-    const s = 8 + r() * 14;
-    out += `<path d="M${x - s},${y + s * 0.4} Q${x - s * 0.8},${y - s * 0.6} ${x - s * 0.1},${y - s * 0.7} Q${x + s * 0.9},${y - s * 0.5} ${x + s},${y + s * 0.4} Z" fill="#5c5546" stroke="#2f2b24" stroke-width="1"/>`;
-    out += `<path d="M${x - s * 0.5},${y - s * 0.35} Q${x},${y - s * 0.7} ${x + s * 0.5},${y - s * 0.3}" fill="none" stroke="#7a705a" stroke-width="1.2"/>`;
-  }
-  return out;
-}
-
-function center() {
-  const r = rng(5);
-  let out = `<rect x="150" y="115" width="190" height="135" fill="#3d4a2c"/>`;
-  out += `<path d="M150,200 C200,188 230,206 270,186 S320,170 340,178" fill="none" stroke="#5b5236" stroke-width="7" opacity=".8"/>`;
-  out += `<path d="M150,200 C200,188 230,206 270,186 S320,170 340,178" fill="none" stroke="#6e6443" stroke-width="2" stroke-dasharray="4 6" opacity=".7"/>`;
-  for (let i = 0; i < 70; i++) {
-    const x = 158 + r() * 172;
-    const y = 124 + r() * 116;
-    out += `<path d="M${x},${y} l-2,-5 M${x},${y} l0,-6 M${x},${y} l2,-5" stroke="#55663b" stroke-width="1"/>`;
-  }
-  return out;
-}
-
-function west() {
-  const r = rng(3);
-  let out = `<rect x="8" y="94" width="148" height="168" fill="#1c3323"/>`;
-  for (let i = 0; i < 46; i++) {
-    const x = 22 + r() * 120;
-    const y = 112 + r() * 138;
-    const s = 6 + r() * 6;
-    const shade = ["#2b5236", "#244a30", "#326040"][Math.floor(r() * 3)];
-    out += `<path d="M${x},${y - s * 1.6} L${x + s},${y + s * 0.4} L${x - s},${y + s * 0.4} Z" fill="${shade}"/>`;
-    out += `<path d="M${x},${y - s * 1.6} L${x + s},${y + s * 0.4} L${x},${y + s * 0.4} Z" fill="#000" opacity=".2"/>`;
-  }
-  return out;
-}
-
-function south() {
-  const r = rng(9);
-  let out = `<rect x="140" y="240" width="200" height="120" fill="#2b3a31"/>`;
-  out += `<path d="M140,282 C178,270 196,312 236,300 S292,262 340,292" fill="none" stroke="#2c5a72" stroke-width="12"/>`;
-  out += `<path d="M140,282 C178,270 196,312 236,300 S292,262 340,292" fill="none" stroke="#4d88a3" stroke-width="2" opacity=".7" class="river-shine"/>`;
-  for (let i = 0; i < 9; i++) {
-    const x = 160 + r() * 160;
-    const y = 318 + r() * 24;
-    out += `<ellipse cx="${x}" cy="${y}" rx="${8 + r() * 10}" ry="${3 + r() * 2}" fill="#2f5468" opacity=".7"/>`;
-  }
-  for (let i = 0; i < 40; i++) {
-    const x = 152 + r() * 176;
-    const y = 252 + r() * 96;
-    out += `<path d="M${x},${y} l0,-7 M${x + 2},${y} l1,-5" stroke="#5f7a52" stroke-width="1"/>`;
-  }
-  return out;
-}
-
-const TERRAIN = [north(), east(), center(), west(), south()];
 
 // Topographic contour lines laid over the whole map.
 const CONTOURS = (() => {
@@ -218,6 +154,8 @@ export function battleMap(o: MapOptions) {
       ${REGIONS.map((r, i) => `<clipPath id="${o.id}-clip-${i}"><path d="${r.path}"/></clipPath>`).join("")}
     </defs>
     <rect width="480" height="360" class="sea"/>
+    <image href="${terrainImg}" x="0" y="0" width="480" height="360" preserveAspectRatio="xMidYMid slice" class="terrain"/>
+    <path d="M0,0H480V360H0Z ${REGIONS.map((r) => r.path).join(" ")}" fill-rule="evenodd" class="outside"/>
     <g class="sea-grid">${Array.from({ length: 11 }, (_, k) => `<line x1="${k * 48}" y1="0" x2="${k * 48}" y2="360"/>`).join("")}${Array.from({ length: 8 }, (_, k) => `<line x1="0" y1="${k * 48}" x2="480" y2="${k * 48}"/>`).join("")}</g>
     ${REGIONS.map((r, i) => {
       const t = o.troops?.[i];
@@ -226,16 +164,18 @@ export function battleMap(o: MapOptions) {
       const showTroops = t !== undefined && t !== null && !fog[i];
       const clash =
         o.clashFrom !== undefined
-          ? `<g transform="translate(${r.cx},${r.cy})"><g class="clash" style="animation-delay:${o.clashFrom + i * CLASH_STEP_MS}ms">
-               <circle r="20" class="radar r1"/><circle r="20" class="radar r2"/>
-               <path d="M-12,-12 L12,12 M12,-12 L-12,12" class="swords"/>
-             </g></g>`
+          ? `<g transform="translate(${r.cx},${r.cy})" class="clash-fx" style="--t:${o.clashFrom + i * CLASH_STEP_MS}ms">
+               <image href="${fxSmoke}" x="-80" y="-80" width="160" height="160" class="fx smoke"/>
+               <image href="${fxShock}" x="-70" y="-70" width="140" height="140" class="fx shock"/>
+               <image href="${fxSparks}" x="-70" y="-70" width="140" height="140" class="fx sparks"/>
+               <image href="${fxFlash}" x="-66" y="-66" width="132" height="132" class="fx flash"/>
+               <image href="${fxFlash}" x="-40" y="-40" width="80" height="80" class="fx flash core"/>
+             </g>`
           : "";
       return `
       <g class="region ${o.selected === i ? "selected" : ""} ${isHg ? "hg" : ""} ${st} ${o.interactive ? "clickable" : ""}" ${o.interactive ? `data-region="${i}"` : ""} ${isHg ? `style="--hg-delay:${hgDelay}ms"` : ""}>
         ${isHg ? `<circle cx="${r.cx}" cy="${r.cy}" r="95" fill="url(#${o.id}-glow)" class="hg-glow" style="animation-delay:${hgDelay}ms"/>` : ""}
         <g clip-path="url(#${o.id}-clip-${i})">
-          ${TERRAIN[i]}
           <g class="contours">${CONTOURS}</g>
           <path d="${r.path}" class="tint"/>
         </g>
@@ -267,21 +207,12 @@ export function battleMap(o: MapOptions) {
 // Procedural army emblem (shield) derived from the army id and owner.
 // ---------------------------------------------------------------------------
 
-const PALETTE = [
-  ["#6e2a22", "#D65346"],
-  ["#1d4434", "#65B88B"],
-  ["#22385f", "#7fa8ff"],
-  ["#5a4416", "#D9AA46"],
-  ["#40284d", "#b98bd6"],
-  ["#2b363c", "#9fb4bd"],
-];
-const GLYPHS = [
-  `<path d="M-9,10 L-9,-6 L-12,-6 L-12,-12 L-7,-12 L-7,-9 L-2,-9 L-2,-12 L2,-12 L2,-9 L7,-9 L7,-12 L12,-12 L12,-6 L9,-6 L9,10 Z"/>`,
-  `<path d="M-1.5,-14 L1.5,-14 L1.5,6 L6,6 L6,8.5 L1.5,8.5 L1.5,13 L-1.5,13 L-1.5,8.5 L-6,8.5 L-6,6 L-1.5,6 Z"/>`,
-  `<path d="M0,-13 L3.8,-4 L13,-4 L5.6,2 L8.4,11.5 L0,6 L-8.4,11.5 L-5.6,2 L-13,-4 L-3.8,-4 Z"/>`,
-  `<path d="M-12,-2 L0,-12 L12,-2 L12,3 L0,-7 L-12,3 Z M-12,8 L0,-2 L12,8 L12,13 L0,3 L-12,13 Z"/>`,
-  `<path d="M-13,0 Q0,-12 13,0 Q0,12 -13,0 Z"/><circle r="4.5" class="eye"/>`,
-  `<path d="M-13,-4 Q-6.5,-11 0,-4 T13,-4 L13,1 Q6.5,-6 0,1 T-13,1 Z M-13,6 Q-6.5,-1 0,6 T13,6 L13,11 Q6.5,4 0,11 T-13,11 Z"/>`,
+
+const EMBLEMS = [
+  { src: emblemRed, name: "Red star" },
+  { src: emblemGreen, name: "Green chevrons" },
+  { src: emblemBlue, name: "Blue eye" },
+  { src: emblemSteel, name: "Steel chevrons" },
 ];
 
 function hash(s: string) {
@@ -290,23 +221,10 @@ function hash(s: string) {
   return h >>> 0;
 }
 
+/** One of the four crests, picked deterministically from the seed (same army → same crest everywhere). */
 export function emblem(seed: string, size = 44) {
-  const h = hash(seed);
-  const [dark, light] = PALETTE[h % PALETTE.length];
-  const glyph = GLYPHS[(h >>> 8) % GLYPHS.length];
-  const split = (h >>> 16) % 3;
-  const field =
-    split === 0
-      ? `<path d="M0,-24 L20,-17 L20,2 Q20,18 0,26 Z" fill="${light}" opacity=".16"/>`
-      : split === 1
-        ? `<path d="M-20,-4 L20,-4 L20,4 L-20,4 Z" fill="${light}" opacity=".16"/>`
-        : "";
-  return `<svg class="emblem" width="${size}" height="${size}" viewBox="-26 -28 52 58" aria-hidden="true">
-    <path d="M0,-25 L21,-18 L21,2 Q21,19 0,27 Q-21,19 -21,2 L-21,-18 Z" fill="${dark}" stroke="${light}" stroke-width="2"/>
-    <path d="M0,-21 L17,-15 L17,2 Q17,15 0,22 Q-17,15 -17,2 L-17,-15 Z" fill="none" stroke="${light}" stroke-width=".6" opacity=".5"/>
-    ${field}
-    <g fill="${light}" transform="translate(0,1)">${glyph}</g>
-  </svg>`;
+  const e = EMBLEMS[hash(seed) % EMBLEMS.length];
+  return `<img class="emblem" src="${e.src}" width="${size}" height="${size}" alt="" title="${e.name}" loading="lazy" decoding="async" />`;
 }
 
 // ---------------------------------------------------------------------------
@@ -332,37 +250,23 @@ export function rankOf(points: number) {
   return { ...r, next };
 }
 
-const STAR = "M0,-10 L2.9,-3 L10,-3 L4.3,1.5 L6.5,9 L0,4.5 L-6.5,9 L-4.3,1.5 L-10,-3 L-2.9,-3 Z";
 
-/** Shoulder-board style insignia: chevrons for enlisted, stars for officers, laurels for General. */
+const RANK_ICONS: Record<string, string> = {
+  Recruit: rkRecruit,
+  Private: rkPrivate,
+  Corporal: rkCorporal,
+  Sergeant: rkSergeant,
+  Lieutenant: rkLieutenant,
+  Captain: rkCaptain,
+  Major: rkMajor,
+  Colonel: rkColonel,
+  General: rkGeneral,
+};
+
+/** Rank insignia for a points total. */
 export function rankBadge(points: number, size = 22) {
   const r = rankOf(points);
-  const officer = r.stars > 0;
-  let inner = "";
-  const stripeTop = officer ? 25 : 12;
-  for (let i = 0; i < r.stripes; i++) {
-    const y = stripeTop + i * 6;
-    inner += `<path d="M7,${y} L16,${y + 5} L25,${y} L25,${y + 3.5} L16,${y + 8.5} L7,${y + 3.5} Z" class="rk-stripe"/>`;
-  }
-  for (let i = 0; i < r.stars; i++) {
-    const cols = r.stars > 2 ? 2 : r.stars;
-    const row = Math.floor(i / 2);
-    const col = i % 2;
-    const inRow = Math.min(cols, r.stars - row * 2);
-    const x = 16 - ((inRow - 1) * 8) / 2 + col * 8;
-    const y = (r.stripes ? 9 : 12) + row * 8 + (r.stars <= 2 ? 4 : 0);
-    inner += `<path transform="translate(${x},${y}) scale(.36)" d="${STAR}" class="rk-star"/>`;
-  }
-  if (!inner) inner = `<circle cx="16" cy="17" r="3.2" class="rk-dot"/>`;
-  const laurel =
-    r.name === "General"
-      ? `<path d="M5,28 Q2,18 6,8 M27,28 Q30,18 26,8" class="rk-laurel"/>`
-      : "";
-  return `<svg class="rank-badge ${officer ? "officer" : ""}" width="${size}" height="${size}" viewBox="0 0 32 34" aria-label="${r.name}">
-    <path d="M4,5 Q16,-1 28,5 L28,27 Q16,35 4,27 Z" class="rk-bg"/>
-    <path d="M6,7 Q16,2 26,7 L26,26 Q16,32 6,26 Z" class="rk-inner"/>
-    ${laurel}${inner}
-  </svg>`;
+  return `<img class="rank-badge" src="${RANK_ICONS[r.name]}" width="${size}" height="${size}" alt="${r.name}" title="${r.name}" decoding="async" />`;
 }
 
 export function medal(place: number, size = 22) {

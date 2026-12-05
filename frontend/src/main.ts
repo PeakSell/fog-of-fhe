@@ -14,6 +14,8 @@ import { CONTRACT_ADDRESS as CONFIG_ADDRESS, DEPLOY_BLOCK, ZAMA_ACL, ZAMA_COPROC
 import { encryptArmy, publicDecryptBattle, userDecrypt } from "./fhe";
 import { battleMap, emblem, icon, medal, rankBadge, rankOf, streakTier, CLASH_STEP_MS } from "./map";
 import { play, soundOn, toggleSound } from "./sound";
+import heroImg from "./assets/hero.webp";
+import battleBg from "./assets/battle-bg.webp";
 
 // ---------------------------------------------------------------------------
 // State
@@ -65,6 +67,8 @@ const state = {
 };
 
 const app = document.getElementById("app")!;
+// Design-preview build: sample data, no chain access, wallet actions off.
+const PREVIEW = import.meta.env.VITE_PREVIEW === "1";
 
 // The address in config.ts wins. Before it is filled in, the address deployed
 // from this browser's deploy screen is used, so the game can be tried right away.
@@ -400,7 +404,7 @@ function render() {
   app.innerHTML = `
   ${header()}
   <section class="hero">
-    <div class="hero-bg" aria-hidden="true">${battleMap({ id: "hero", fog: [true, true, true, true, true], compact: true })}</div>
+    <div class="hero-bg" aria-hidden="true"><img src="${heroImg}" alt="" width="1672" height="941" fetchpriority="high" decoding="async" /></div>
     <div class="hero-shade" aria-hidden="true"></div>
     <div class="wrap hero-inner">
       <div class="kicker">${icon("radar", 14)} The encrypted battlefield</div>
@@ -928,6 +932,17 @@ async function disconnect() {
 }
 
 async function handle(act: string, id: number, btn: HTMLButtonElement) {
+  if (PREVIEW) {
+    if (act === "post") return openBuilder({ mode: "post" });
+    if (act === "attack") return openBuilder({ mode: "attack", armyId: id });
+    if (act === "view") {
+      const bd = document.createElement("div");
+      bd.className = "backdrop";
+      document.body.appendChild(bd);
+      return showVerdict(bd, id);
+    }
+    return toast("Design preview: wallet actions are off.");
+  }
   try {
     if (act === "connect") return await connect();
     if (act === "view") {
@@ -1150,6 +1165,7 @@ function openBuilder(opts: BuilderOpts) {
       return;
     }
     play("encrypt");
+    if (PREVIEW) return toast("Design preview: encryption and transactions are off.");
     if (target) attackFlow(backdrop, target, troops);
     else postFlow(backdrop, name, troops);
   });
@@ -1292,6 +1308,17 @@ async function resolveFlow(battleId: number) {
   }
 }
 
+/** Rising embers for the battle window (pure CSS animation, positions randomised per open). */
+function sparks(n: number) {
+  let out = "";
+  for (let i = 0; i < n; i++) {
+    const left = Math.random() * 100;
+    const warm = left < 55 || Math.random() < 0.5;
+    out += `<i class="spark ${warm ? "warm" : "cold"}" style="left:${left.toFixed(1)}%;--d:${(6 + Math.random() * 7).toFixed(1)}s;--delay:${(-Math.random() * 12).toFixed(1)}s;--x:${(Math.random() * 80 - 40).toFixed(0)}px;--s:${(1.5 + Math.random() * 2.5).toFixed(1)}px"></i>`;
+  }
+  return out;
+}
+
 function showVerdict(backdrop: HTMLElement, battleId: number) {
   const b = state.battles.find((x) => x.id === battleId)!;
   const mine = loadAttackTroops(battleId);
@@ -1317,12 +1344,18 @@ function showVerdict(backdrop: HTMLElement, battleId: number) {
 
   const captions = [
     [200, "Armies encrypted"],
-    [RESOLVED_AT - 200, "Battle resolved"],
-    [HG_AT + 300, `High Ground: ${FRONTS[b.highGround]} · 2×`],
+    [RESOLVED_AT - 1000, "Battle resolved"],
+    [HG_AT + 450, `High Ground: ${FRONTS[b.highGround]} · 2×`],
   ];
 
   backdrop.innerHTML = `
   <div class="modal wide verdict-modal">
+    <div class="vm-bg" aria-hidden="true" style="background-image:url(${battleBg})"></div>
+    <div class="vm-fx" aria-hidden="true">
+      <div class="vm-fog f1"></div><div class="vm-fog f2"></div>
+      ${sparks(22)}
+    </div>
+    <div class="vm-scroll">
     <button class="close-x" data-close aria-label="Close">✕</button>
     <div class="engage">
       <div class="side atk">
@@ -1380,6 +1413,7 @@ function showVerdict(backdrop: HTMLElement, battleId: number) {
     <div class="modal-actions">
       <button class="btn ghost" data-replay>Replay</button>
       <button class="btn gold" data-close2>Back to the arena</button>
+    </div>
     </div>
   </div>`;
 
@@ -1451,8 +1485,17 @@ function renderDeploy() {
 // Boot
 // ---------------------------------------------------------------------------
 
-render();
-if (CONTRACT_ADDRESS) {
+if (PREVIEW) {
+  import("./preview").then(({ loadPreview }) => {
+    loadPreview(state);
+    render();
+    const ribbon = document.createElement("div");
+    ribbon.className = "preview-ribbon";
+    ribbon.textContent = "Design preview · sample data · wallet off";
+    document.body.appendChild(ribbon);
+  });
+} else render();
+if (CONTRACT_ADDRESS && !PREVIEW) {
   loadAll()
     .then(render)
     .then(() => loadTxHashes().then(render).catch(() => {}))
@@ -1469,7 +1512,7 @@ function wasDisconnected() {
     return false;
   }
 }
-if (ethereum && !wasDisconnected()) {
+if (ethereum && !wasDisconnected() && !PREVIEW) {
   ethereum
     .request({ method: "eth_accounts" })
     .then((accs: string[]) => (accs.length ? connect() : null))
