@@ -173,6 +173,23 @@ describe("FogOfFHE", function () {
     });
   });
 
+  describe("army cap", function () {
+    it("keeps at most 9 active armies per player; retiring one makes room", async function () {
+      for (let d = 0; d < 3; d++) {
+        for (let i = 0; i < 3; i++) await post(alice, [20, 20, 20, 20, 20]);
+        await time.increase(86400);
+      }
+      expect(await game.activeArmies(alice.address)).to.eq(9);
+      const enc = await encryptArmy(alice, [20, 20, 20, 20, 20]);
+      await expect(game.connect(alice).postArmy("Tenth", enc.handles, enc.proof)).to.be.revertedWithCustomError(game, "TooManyArmies");
+      await (await game.connect(alice).retireArmy(0)).wait();
+      await expect(game.connect(alice).retireArmy(0)).to.be.revertedWithCustomError(game, "ArmyInactive");
+      expect(await game.activeArmies(alice.address)).to.eq(8);
+      await post(alice, [20, 20, 20, 20, 20]);
+      expect(await game.activeArmies(alice.address)).to.eq(9);
+    });
+  });
+
   describe("training armies", function () {
     async function postBot(army: Army, name = "Bot Alpha") {
       const { handles, proof } = await encryptArmy(deployer, army);
