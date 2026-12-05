@@ -141,6 +141,19 @@ describe("FogOfFHE", function () {
     });
   });
 
+  describe("profile visibility", function () {
+    it("lets a player hide and show their profile", async function () {
+      expect(await game.profileHidden(alice.address)).to.eq(false);
+      await expect(game.connect(alice).setProfileHidden(true))
+        .to.emit(game, "ProfileVisibility")
+        .withArgs(alice.address, true);
+      expect(await game.profileHidden(alice.address)).to.eq(true);
+      expect(await game.profileHidden(bob.address)).to.eq(false);
+      await game.connect(alice).setProfileHidden(false);
+      expect(await game.profileHidden(alice.address)).to.eq(false);
+    });
+  });
+
   describe("daily limit", function () {
     it("allows 3 defenses per UTC day and resets the next day", async function () {
       expect(await game.postsLeftToday(alice.address)).to.eq(3);

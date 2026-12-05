@@ -7,7 +7,7 @@ Fog of FHE is an asynchronous [Colonel Blotto](https://en.wikipedia.org/wiki/Blo
 Built on the [Zama Protocol](https://www.zama.org) (FHEVM) for the Zama Developer Program Mainnet Season 5 — *Confidential Gaming*.
 
 - 🎮 **Play:** https://fogoffhe.netlify.app/ (mirror: https://peaksell.github.io/fog-of-fhe/)
-- 📜 **Contract (Sepolia, verified):** [`0x7BDf1042a4667F090060CCF9FEa50D00546f53ff`](https://sepolia.etherscan.io/address/0x7BDf1042a4667F090060CCF9FEa50D00546f53ff#code)
+- 📜 **Contract (Sepolia, verified):** `<address>`
 - 🎬 **Video:** `<link>`
 
 ---
@@ -23,10 +23,11 @@ In Fog of FHE:
 3. **Attack other armies** with a new secret split of your own.
 4. **Win fronts** by having *strictly* more troops. **Ties go to the defender.**
 5. **High Ground:** every battle, one front is drawn at random and counts **double**. There are 6 points; the attacker needs **4** to win.
-6. **Points:** breaking an army's streak pays **3 + the length of its streak**. Every successful defense pays its owner **1**. Points earn ranks, from Recruit to General.
+6. **Points:** breaking an army's streak pays **3 + the length of its streak**. Every successful defense pays its owner **1**. Points earn ranks: Recruit 0 · Private 3 · Corporal 10 · Sergeant 25 · Lieutenant 50 · Captain 100 · Major 200 · Colonel 350 · General 500.
 7. **Commander names:** players pick a unique public name (3–16 chars). The game shows names everywhere and never displays wallet addresses.
 8. **Daily limit:** each player can post up to **3 defenses per UTC day**, enforced by the contract.
-9. **War reports:** after every attack, the defender — and only the defender — can decrypt which fronts the attacker took, and adapt their next defense.
+9. **Commander profiles & achievements:** every commander has a profile with 13 cosmetic achievements (Common → Legendary), computed in the browser from public on-chain battles and verdicts. Players can hide their profile page (`setProfileHidden`); battles stay public on-chain, as always.
+10. **War reports:** after every attack, the defender — and only the defender — can decrypt which fronts the attacker took, and adapt their next defense.
 
 ## Why this game cannot exist without FHE
 
@@ -84,7 +85,7 @@ Key design choices:
 
 ```
 contracts/FogOfFHE.sol   the game contract
-test/FogOfFHE.ts         22 tests on the local FHEVM mock
+test/FogOfFHE.ts         23 tests on the local FHEVM mock
 deploy/deploy.ts            hardhat-deploy script
 frontend/                   web app (Vite + TypeScript + ethers + @zama-fhe/relayer-sdk), hand-drawn SVG map, synthesized sounds
 docs/                       built web app, served by Netlify and GitHub Pages
@@ -121,6 +122,8 @@ FogOfFHE
     ✔ keeps names unique, case-insensitive, and frees a name on rename
     ✔ rejects malformed names
     ✔ requires a name to post or attack
+  profile visibility
+    ✔ lets a player hide and show their profile
   daily limit
     ✔ allows 3 defenses per UTC day and resets the next day
   battles
@@ -137,7 +140,7 @@ FogOfFHE
     ✔ flags an invalid attacker in the war report
     ✔ never makes troop counts publicly decryptable
 
-22 passing
+23 passing
 ```
 
 ## Limitations and next steps

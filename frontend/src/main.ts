@@ -12,12 +12,13 @@ import { BrowserProvider, Contract, ContractFactory, JsonRpcProvider, getAddress
 import artifact from "./FogOfFHE.json";
 import { CONTRACT_ADDRESS as CONFIG_ADDRESS, DEPLOY_BLOCK, ZAMA_ACL, ZAMA_COPROCESSOR, EXPLORER, FRONTS, SEPOLIA_CHAIN_ID, SEPOLIA_HEX, TOTAL } from "./config";
 import { encryptArmy, publicDecryptBattle, userDecrypt } from "./fhe";
-import { battleMap, cardBg, emblem, icon, medal, rankBadge, rankOf, streakTier, CLASH_STEP_MS } from "./map";
+import { battleMap, cardBg, emblem, icon, medal, rankBadge, rankIcon, RANKS, rankOf, streakTier, CLASH_STEP_MS } from "./map";
 import { play, soundOn, toggleSound } from "./sound";
 import heroImg from "./assets/hero.webp";
 import battleBg from "./assets/battle-bg.webp";
 import logoImg from "./assets/logo.webp";
 import { illoBattle, illoEncrypt, illoReveal } from "./illustrations";
+import { evaluate, progressText } from "./achievements";
 
 // ---------------------------------------------------------------------------
 // State
@@ -62,6 +63,9 @@ const state = {
   players: [] as { address: string; points: number; wins: number; losses: number }[],
   attacked: new Set<number>(),
   names: new Map<string, string>(), // lowercase address -> public name
+  playerOrder: [] as string[], // on-chain registration order
+  hidden: new Set<string>(), // lowercase addresses with a hidden profile
+  resolveOrder: new Map<number, number>(), // battleId -> block*1e5 + logIndex of its verdict
   postsLeft: 3,
   // Transaction hashes found in the contract's event history, for Etherscan links.
   txs: { army: new Map<number, string>(), attack: new Map<number, string>(), verdict: new Map<number, string>() },
@@ -76,7 +80,7 @@ const PREVIEW = import.meta.env.VITE_PREVIEW === "1";
 // from this browser's deploy screen is used, so the game can be tried right away.
 function storedAddress() {
   try {
-    return localStorage.getItem("fof3:deployed") ?? "";
+    return localStorage.getItem("fof4:deployed") ?? "";
   } catch {
     return "";
   }
@@ -100,7 +104,7 @@ const nameOf = (a: string) => state.names.get(a.toLowerCase()) ?? "";
 const displayName = (a: string) => esc(nameOf(a) || "Unnamed soldier");
 // Addresses are never shown to other players: names only.
 const who = (a: string) =>
-  `<span class="who">${rankBadge(pointsOf(a), 18)}<b class="pname">${displayName(a)}</b>${same(a, state.account) ? ` <span class="you">you</span>` : ""}</span>`;
+  `<span class="who" data-profile="${a}" role="button" tabindex="0" title="View commander profile">${rankBadge(pointsOf(a), 18)}<b class="pname">${displayName(a)}</b>${same(a, state.account) ? ` <span class="you">you</span>` : ""}</span>`;
 function ago(ts: number) {
   const d = Math.max(0, Date.now() / 1000 - ts);
   if (d < 60) return "just now";
@@ -129,7 +133,10 @@ async function loadTxHashes() {
     ]);
     for (const e of posted as any[]) state.txs.army.set(Number(e.args.armyId), e.transactionHash);
     for (const e of started as any[]) state.txs.attack.set(Number(e.args.battleId), e.transactionHash);
-    for (const e of resolved as any[]) state.txs.verdict.set(Number(e.args.battleId), e.transactionHash);
+    for (const e of resolved as any[]) {
+      state.txs.verdict.set(Number(e.args.battleId), e.transactionHash);
+      state.resolveOrder.set(Number(e.args.battleId), e.blockNumber * 1e5 + (e.index ?? e.logIndex ?? 0));
+    }
   }
 }
 
@@ -383,6 +390,17 @@ async function loadAll() {
     }),
   );
   state.names = names;
+  state.playerOrder = addresses;
+  // Older deployments have no profileHidden(): treat every profile as visible there.
+  const hidden = new Set<string>();
+  await Promise.all(
+    addresses.map(async (a) => {
+      try {
+        if (await c.profileHidden(a)) hidden.add(a.toLowerCase());
+      } catch {}
+    }),
+  );
+  state.hidden = hidden;
   if (state.account) state.postsLeft = Number(await c.postsLeftToday(state.account));
 
   state.armies = armies;
@@ -399,7 +417,7 @@ async function loadAll() {
 // ---------------------------------------------------------------------------
 
 function render() {
-  if (!CONTRACT_ADDRESS) return renderDeploy();
+  if (!CONTRACT_ADDRESS && !PREVIEW) return renderDeploy();
   const active = state.armies.filter((a) => a.active).length;
   const commanders = state.players.filter((p) => nameOf(p.address)).length;
 
@@ -512,7 +530,6 @@ function armyCard(a: ArmyView, mine: boolean) {
     <div class="card-bg" aria-hidden="true" style="background-image:url(${cardBg(`${a.id}:${a.owner}`)})"></div>
     <div class="dossier-top">
       <span class="classified">Classified</span>
-      <span class="file-no">File #${String(a.id).padStart(4, "0")}</span>
       <span class="status ${a.active ? "on" : "off"}"><i></i>${a.active ? "Active" : "Retired"}</span>
     </div>
     <div class="card-head">
@@ -523,7 +540,6 @@ function armyCard(a: ArmyView, mine: boolean) {
       </div>
       ${a.streak >= 3 ? `<div class="fire" title="Unbeaten streak">${icon("fire", 14)}${a.streak}</div>` : ""}
     </div>
-    ${lockedFronts()}
     <div class="stats">
       <div><b>${a.streak}</b>streak</div>
       <div><b>${a.defenses}</b>held</div>
@@ -533,6 +549,253 @@ function armyCard(a: ArmyView, mine: boolean) {
     <div class="card-foot"><span class="enc">${icon("lock", 12)} Fully encrypted</span>${action}</div>
   </div>`;
 }
+
+// ---------------------------------------------------------------------------
+// Commander profile
+// ---------------------------------------------------------------------------
+
+const SCRAMBLE = "0123456789ABCDEF#$%&@";
+
+/** The view others get when a commander has hidden their profile. */
+function openHiddenProfile(addr: string) {
+  const pts = pointsOf(addr);
+  const backdrop = document.createElement("div");
+  backdrop.className = "backdrop";
+  const cols = Array.from({ length: 14 }, (_, i) => {
+    let t = "";
+    for (let k = 0; k < 28; k++) t += SCRAMBLE[Math.floor(Math.random() * 16)] + SCRAMBLE[Math.floor(Math.random() * 16)] + "\n";
+    return `<pre class="hx-col" style="left:${(i / 14) * 100 + 2}%;animation-duration:${8 + (i % 5) * 2}s;animation-delay:-${i * 0.7}s">${t}</pre>`;
+  }).join("");
+  backdrop.innerHTML = `
+  <div class="modal profile hidden-profile">
+    <button class="close-x" data-close aria-label="Close">✕</button>
+    <div class="hx-rain" aria-hidden="true">${cols}</div>
+    <div class="hx-fog" aria-hidden="true"><i></i><i></i></div>
+    <div class="hx-body">
+      <div class="hx-vault" aria-hidden="true">
+        <svg viewBox="-60 -60 120 120" width="150" height="150">
+          <circle r="54" class="ring r1"/><circle r="44" class="ring r2"/><circle r="34" class="ring r3"/>
+          <g class="hx-lock"><rect x="-12" y="-4" width="24" height="20" rx="4"/><path d="M-7,-4 V-11 a7,7 0 0 1 14,0 V-4"/><circle cy="5" r="2.6" class="kh"/></g>
+        </svg>
+      </div>
+      <span class="kicker">${icon("lock", 13)} Commander profile</span>
+      <h2 class="hx-title" data-text="PROFILE ENCRYPTED">PROFILE ENCRYPTED</h2>
+      <div class="hx-name">${rankBadge(pts, 22)} ${displayName(addr)} <span class="muted">· ${rankOf(pts).name}</span></div>
+      <p class="hx-copy">This commander keeps their record under the fog. Achievements, armies and battle history are classified.<br/><span class="muted small">Rank and points stay public on the leaderboard — like every on-chain game, the raw transactions remain on Sepolia.</span></p>
+      <div class="hx-handle mono">0x${Array.from({ length: 24 }, () => SCRAMBLE[Math.floor(Math.random() * 16)]).join("")}… <span class="cipher">${icon("lock", 11)} access denied</span></div>
+    </div>
+  </div>`;
+  document.body.appendChild(backdrop);
+  // Decode-in effect on the title.
+  const title = backdrop.querySelector<HTMLElement>(".hx-title")!;
+  const final = title.dataset.text!;
+  let frame = 0;
+  const timer = window.setInterval(() => {
+    frame++;
+    title.textContent = final
+      .split("")
+      .map((ch, i) => (ch === " " || i < frame / 2 ? ch : SCRAMBLE[Math.floor(Math.random() * SCRAMBLE.length)]))
+      .join("");
+    if (frame / 2 > final.length) {
+      clearInterval(timer);
+      title.textContent = final;
+    }
+  }, 40);
+  const close = () => {
+    clearInterval(timer);
+    backdrop.remove();
+  };
+  backdrop.addEventListener("click", (e) => {
+    if (e.target === backdrop) close();
+  });
+  backdrop.querySelector("[data-close]")!.addEventListener("click", close);
+}
+
+function openProfile(addr: string) {
+  const me = same(addr, state.account);
+  if (!me && state.hidden.has(addr.toLowerCase())) return openHiddenProfile(addr);
+  const res = evaluate(addr, {
+    armies: state.armies,
+    battles: state.battles,
+    playerOrder: state.playerOrder,
+    named: (a) => !!nameOf(a),
+    points: pointsOf,
+    resolveOrder: state.resolveOrder,
+  });
+  const st = res.stats;
+  const pts = pointsOf(addr);
+  const r = rankOf(pts);
+  const pct = r.next ? Math.round(((pts - r.min) / (r.next.min - r.min)) * 100) : 100;
+  const isHidden = state.hidden.has(addr.toLowerCase());
+  const armies = state.armies.filter((a) => same(a.owner, addr)).sort((a, b) => Number(b.active) - Number(a.active) || b.id - a.id);
+  const recent = state.battles
+    .filter((b) => same(b.attacker, addr) || same(state.armies[b.armyId]?.owner ?? "", addr))
+    .slice(0, 6);
+
+  const medals = res.list
+    .map(
+      (a) => `
+      <div class="medal-cell ${a.unlocked ? "on" : "off"} r-${a.rarity.toLowerCase()}" tabindex="0">
+        <img src="${a.img}" width="76" height="76" alt="" loading="lazy" />
+        ${a.unlocked ? "" : `<span class="medal-lock">${icon("lock", 12)}</span>`}
+        <span class="medal-name">${a.name}</span>
+        <div class="medal-tip" role="tooltip">
+          <b>${a.name}</b>
+          <span class="rar r-${a.rarity.toLowerCase()}">${a.rarity}</span>
+          <p>${a.condition}</p>
+          <div class="tip-prog"><i style="width:${Math.round((a.cur / a.target) * 100)}%"></i></div>
+          <small>${progressText(a, st)}</small>
+        </div>
+      </div>`,
+    )
+    .join("");
+
+  const battleRow = (b: BattleView) => {
+    const attacking = same(b.attacker, addr);
+    const army = state.armies[b.armyId];
+    const won = attacking ? b.attackerWon : !b.attackerWon;
+    const tag = !b.resolved ? `<span class="pill-tag fog">In the fog</span>` : won ? `<span class="pill-tag win">Victory</span>` : `<span class="pill-tag loss">Defeat</span>`;
+    return `<div class="pb-row" ${b.resolved ? `data-replay-id="${b.id}" role="button" tabindex="0"` : ""}>
+      <span class="pb-ic">${icon(attacking ? "sword" : "shield", 18)}</span>
+      <span class="pb-main"><b>${attacking ? `Attacked ${esc(army?.name ?? "")}` : `Defended ${esc(army?.name ?? "")}`}</b>
+        <small>${attacking ? `vs ${displayName(army?.owner ?? "")}` : `vs ${displayName(b.attacker)}`}${b.resolved ? ` · High Ground: ${FRONTS[b.highGround]}` : ""}</small></span>
+      ${tag}
+      <span class="pb-date">${new Date(b.createdAt * 1000).toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}</span>
+    </div>`;
+  };
+
+  const backdrop = document.createElement("div");
+  backdrop.className = "backdrop";
+  backdrop.innerHTML = `
+  <div class="modal profile">
+    <button class="close-x" data-close aria-label="Close">✕</button>
+    <header class="pf-head" style="background-image:url(${heroImg})">
+      <div class="pf-badge">${rankBadge(pts, 112)}</div>
+      <div class="pf-id">
+        <span class="kicker">${me ? "Your commander profile" : "Commander profile"}</span>
+        <h2 class="pf-name">${displayName(addr)}</h2>
+        <span class="pf-rank">${rankBadge(pts, 22)} ${r.name}</span>
+        ${
+          me
+            ? `<button class="btn small ghost pf-vis" data-visibility>${icon(isHidden ? "eye" : "lock", 14)} ${isHidden ? "Show my profile" : "Hide my profile"}</button>
+               ${isHidden ? `<span class="pf-hidden-note">${icon("lock", 12)} Hidden from other commanders</span>` : ""}`
+            : ""
+        }
+      </div>
+      <div class="pf-progress">
+        <div class="pf-pl"><span class="lbl">Rank progress</span><span class="lbl">${r.next ? `${r.name} → ${r.next.name}` : "Highest rank"}</span></div>
+        <div class="progress big"><i style="width:${pct}%"></i></div>
+        <span class="mono small muted">${r.next ? `${pts} / ${r.next.min} pts (${pct}%)` : `${pts} pts`}</span>
+      </div>
+    </header>
+    <section class="pf-section">
+      <div class="pf-sec-head"><h3>Achievements</h3><span class="pf-count"><b>${res.unlocked} / ${res.list.length}</b> unlocked</span></div>
+      <div class="medals">${medals}</div>
+      <p class="muted small">Cosmetic only — computed from public on-chain battles and verdicts. They give no advantage in battle.</p>
+    </section>
+    <div class="pf-stats">
+      <div>${icon("trophy", 22)}<span><span class="lbl">Points</span><b>${pts}</b></span></div>
+      <div>${icon("sword", 22)}<span><span class="lbl">Attack wins</span><b>${st.attackWins}</b></span></div>
+      <div>${icon("shield", 22)}<span><span class="lbl">Defenses held</span><b>${st.defensesHeld}</b></span></div>
+      <div>${icon("radar", 22)}<span><span class="lbl">Battles</span><b>${st.battles}</b></span></div>
+    </div>
+    <div class="pf-cols">
+      <section class="pf-section">
+        <div class="pf-sec-head"><h3>Armies</h3><span class="muted small">${armies.filter((a) => a.active).length} active</span></div>
+        ${
+          armies.length
+            ? armies
+                .map(
+                  (a) => `<div class="pa-row" data-open-army-p="${a.id}" role="button" tabindex="0">
+            ${emblem(`${a.id}:${a.owner}`, 46)}
+            <span class="pa-main"><b>${esc(a.name)}</b><small>${icon("lock", 11)} Troops encrypted · streak ${a.streak} · held ${a.defenses} · fell ${a.falls}</small></span>
+            <span class="pill-tag ${a.active ? "win" : ""}">${a.active ? "Active" : "Retired"}</span>
+          </div>`,
+                )
+                .join("")
+            : `<p class="muted small">No armies deployed yet.</p>`
+        }
+      </section>
+      <section class="pf-section">
+        <div class="pf-sec-head"><h3>Recent battles</h3></div>
+        ${recent.length ? recent.map(battleRow).join("") : `<p class="muted small">No battles yet.</p>`}
+      </section>
+    </div>
+  </div>`;
+  document.body.appendChild(backdrop);
+  // Keep medal tooltips inside the window at the left and right edges.
+  const modalEl = backdrop.querySelector<HTMLElement>(".profile")!;
+  backdrop.querySelectorAll<HTMLElement>(".medal-cell").forEach((cell) => {
+    const place = () => {
+      const tip = cell.querySelector<HTMLElement>(".medal-tip")!;
+      tip.style.setProperty("--shift", "0px");
+      const m = modalEl.getBoundingClientRect();
+      const t = tip.getBoundingClientRect();
+      let shift = 0;
+      if (t.left < m.left + 12) shift = m.left + 12 - t.left;
+      else if (t.right > m.right - 12) shift = m.right - 12 - t.right;
+      tip.style.setProperty("--shift", `${shift}px`);
+    };
+    cell.addEventListener("mouseenter", place);
+    cell.addEventListener("focus", place);
+  });
+  const close = () => backdrop.remove();
+  backdrop.addEventListener("click", (e) => {
+    if (e.target === backdrop) close();
+  });
+  backdrop.querySelector("[data-close]")!.addEventListener("click", close);
+  backdrop.querySelector<HTMLButtonElement>("[data-visibility]")?.addEventListener("click", async (ev) => {
+    const btn = ev.currentTarget as HTMLButtonElement;
+    if (PREVIEW) return toast("Design preview: transactions are off.");
+    btn.disabled = true;
+    btn.textContent = "Confirm in wallet…";
+    try {
+      await (await writeContract().setProfileHidden(!isHidden)).wait();
+      await loadAll();
+      close();
+      render();
+      toast(!isHidden ? "Your profile is now hidden." : "Your profile is visible again.");
+    } catch (e) {
+      toast(friendlyError(e));
+      btn.disabled = false;
+    }
+  });
+  backdrop.querySelectorAll<HTMLElement>("[data-open-army-p]").forEach((el) =>
+    el.addEventListener("click", () => {
+      close();
+      openArmyDetail(Number(el.dataset.openArmyP));
+    }),
+  );
+  backdrop.querySelectorAll<HTMLElement>("[data-replay-id]").forEach((el) =>
+    el.addEventListener("click", () => {
+      close();
+      const bd = document.createElement("div");
+      bd.className = "backdrop";
+      document.body.appendChild(bd);
+      showVerdict(bd, Number(el.dataset.replayId));
+    }),
+  );
+}
+
+// Any commander name (leaderboard, war log, cards, battles) opens that commander's profile.
+document.addEventListener(
+  "click",
+  (e) => {
+    const el = (e.target as HTMLElement).closest<HTMLElement>("[data-profile]");
+    if (!el || el.closest(".profile")) return;
+    e.preventDefault();
+    e.stopPropagation();
+    openProfile(el.dataset.profile!);
+  },
+  true,
+);
+document.addEventListener("keydown", (e) => {
+  const el = (e.target as HTMLElement).closest?.<HTMLElement>("[data-profile]");
+  if (el && (e.key === "Enter" || e.key === " ")) {
+    e.preventDefault();
+    openProfile(el.dataset.profile!);
+  }
+});
 
 async function fillArmyUnderTheHood(a: ArmyView) {
   const box = document.getElementById(`uth-army-${a.id}`);
@@ -651,7 +914,7 @@ function arenaView() {
   const list = state.armies.filter((a) => a.active).sort((a, b) => b.streak - a.streak || b.id - a.id);
   return `
   <div class="section-head">
-    <div><h2>Defenses in the arena</h2><p class="muted small">Pick a target. Their troops are encrypted — read the commander, not the numbers.</p></div>
+    <div><h2>Defenses in the arena</h2><p class="muted small">Choose your target. Every army hides in the fog — outthink the commander, because you'll never see the numbers.</p></div>
     <button class="btn gold" data-act="post">${icon("shield", 16)} Deploy army</button>
   </div>
   ${
@@ -659,7 +922,7 @@ function arenaView() {
       ? `<div class="grid">${list.map((a) => armyCard(a, same(a.owner, state.account))).join("")}</div>`
       : `<div class="empty">No armies yet. Be the first to deploy a defense.</div>`
   }
-  <p class="muted small" style="margin-top:14px">Breaking an army's streak pays 3 points + 1 per defense in its streak. Every successful defense pays its owner 1 point. Frames: bronze at 3, silver at 6, gold at 10 defenses in a row.</p>`;
+`;
 }
 
 function mineView() {
@@ -722,18 +985,15 @@ function battlesView() {
 function myRankCard() {
   if (!state.account || !nameOf(state.account)) return "";
   const pts = pointsOf(state.account);
-  const r = rankOf(pts);
-  const pct = r.next ? Math.round(((pts - r.min) / (r.next.min - r.min)) * 100) : 100;
   return `
-  <div class="card my-rank">
-    ${rankBadge(pts, 44)}
-    <div class="mr-text">
-      <div class="mr-name">${displayName(state.account)}</div>
-      <div class="mr-rank">${r.name} · <b>${pts}</b> pts</div>
-      <div class="progress"><i style="width:${pct}%"></i></div>
-      <div class="muted small">${r.next ? `${r.next.min - pts} pts to ${r.next.name}` : "Highest rank reached"}</div>
-    </div>
-  </div>`;
+  <button class="card my-rank" data-profile="${state.account}" title="Open your commander profile">
+    ${rankBadge(pts, 48)}
+    <span class="mr-text">
+      <span class="mr-name">${displayName(state.account)}</span>
+      <span class="mr-rank">${rankOf(pts).name}</span>
+    </span>
+    <span class="mr-go">${icon("search", 14)} Profile</span>
+  </button>`;
 }
 
 function leaderboardView() {
@@ -745,7 +1005,7 @@ function leaderboardView() {
     <li class="${same(p.address, state.account) ? "me" : ""} ${i === 0 ? "leader" : ""}">
       <span class="pos">${medal(i)}</span>
       ${rankBadge(p.points, 26)}
-      <span class="pl"><b class="pname">${displayName(p.address)}</b><small>${rankOf(p.points).name} · ${p.wins}W ${p.losses}L</small></span>
+      <span class="pl" data-profile="${p.address}" role="button" tabindex="0"><b class="pname">${displayName(p.address)}</b><small>${rankOf(p.points).name} · ${p.wins}W ${p.losses}L</small></span>
       <b class="pts">${p.points}</b>
     </li>`;
   return `
@@ -756,11 +1016,6 @@ function leaderboardView() {
         ? `<ol class="board-list">${list.map(row).join("")}${me ? `<li class="gap">⋯</li>${row(me, myPos)}` : ""}</ol>`
         : `<p class="muted small">No commanders yet. Choose a name and deploy the first defense.</p>`
     }
-    <details class="ranks-legend"><summary>Ranks</summary>
-      ${["Recruit 0", "Private 1", "Corporal 3", "Sergeant 6", "Lieutenant 10", "Captain 15", "Major 22", "Colonel 30", "General 40"]
-        .map((r, i) => `<div>${rankBadge([0, 1, 3, 6, 10, 15, 22, 30, 40][i], 20)} ${r} pts</div>`)
-        .join("")}
-    </details>
   </div>`;
 }
 
@@ -787,13 +1042,29 @@ function howToPlay() {
         .join("")}
     </div>
     <div class="rules">
-      <div><b>Win a front</b><span>Strictly more troops than the enemy there.</span></div>
-      <div><b>High Ground</b><span>One random front counts double — 6 points in all.</span></div>
-      <div><b>Victory</b><span>The attacker needs 4 of 6 points. Ties go to the defender.</span></div>
-      <div><b>War reports</b><span>Only the defender learns which fronts fell.</span></div>
+      <div><b>Win a front</b><span>Deploy more troops than your opponent on that front.</span></div>
+      <div><b>High Ground</b><span>One random front counts double, for a total of 6 points.</span></div>
+      <div><b>Victory</b><span>The attacker must earn at least 4 of 6 points. Ties favor the defender.</span></div>
+      <div><b>War reports</b><span>Only the defender can see which fronts were lost.</span></div>
+    </div>
+    <div class="scoring" id="scoring">
+      <div class="sc-title">${icon("trophy", 16)} Scoring</div>
+      <div class="sc-item"><b>+3</b><span>Break an enemy defense</span></div>
+      <div class="sc-item"><b>+1</b><span>For each defense in the broken streak</span></div>
+      <div class="sc-item"><b>+1</b><span>For each successful defense</span></div>
+      <div class="sc-frames">
+        <span class="lbl">Card frames by defense streak</span>
+        <div><i class="fr bronze"></i>3+</div><div><i class="fr silver"></i>6+</div><div><i class="fr gold"></i>10+</div>
+      </div>
+    </div>
+    <div class="ranks-ladder">
+      <div class="sc-title">${icon("shield", 16)} Ranks</div>
+      <ol>
+        ${RANKS.map((r) => `<li>${rankIcon(r.name, 52)}<b>${r.name}</b><span>${r.min} pts</span></li>`).join("")}
+      </ol>
     </div>
     <details class="tech">
-      <summary>${icon("search", 16)} Technical details & proof — for the curious (and the judges)</summary>
+      <summary>${icon("search", 16)} Technical details & proof — for the curious</summary>
       ${secretTable()}
       ${verifySection()}
       ${howItWorks()}
@@ -1467,7 +1738,7 @@ function showVerdict(backdrop: HTMLElement, battleId: number) {
 // ---------------------------------------------------------------------------
 
 function renderDeploy() {
-  const deployed = localStorage.getItem("fof3:deployed") ?? "";
+  const deployed = localStorage.getItem("fof4:deployed") ?? "";
   app.innerHTML = `
   <div class="wrap">
     ${header()}
@@ -1492,7 +1763,7 @@ function renderDeploy() {
       <div id="deploy-status" class="muted" style="margin-top:12px"></div>
     </div>
   </div>`;
-  app.querySelector('[data-act="connect"]')?.addEventListener("click", () => connect().catch((e) => toast(friendlyError(e))));
+  app.querySelectorAll('[data-act="connect"]').forEach((b) => b.addEventListener("click", () => connect().catch((e) => toast(friendlyError(e)))));
   app.querySelector("#deploy")?.addEventListener("click", async (ev) => {
     const btn = ev.currentTarget as HTMLButtonElement;
     const status = document.getElementById("deploy-status")!;
@@ -1503,7 +1774,7 @@ function renderDeploy() {
       const contract = await factory.deploy();
       status.textContent = "Waiting for Sepolia to include it…";
       await contract.waitForDeployment();
-      localStorage.setItem("fof3:deployed", await contract.getAddress());
+      localStorage.setItem("fof4:deployed", await contract.getAddress());
       renderDeploy();
     } catch (e) {
       status.textContent = friendlyError(e);

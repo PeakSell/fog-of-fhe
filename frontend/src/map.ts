@@ -243,15 +243,15 @@ export function emblem(seed: string, size = 44) {
 // ---------------------------------------------------------------------------
 
 export const RANKS = [
-  { min: 0, name: "Recruit", stripes: 0, stars: 0 },
-  { min: 1, name: "Private", stripes: 1, stars: 0 },
-  { min: 3, name: "Corporal", stripes: 2, stars: 0 },
-  { min: 6, name: "Sergeant", stripes: 3, stars: 0 },
-  { min: 10, name: "Lieutenant", stripes: 0, stars: 1 },
-  { min: 15, name: "Captain", stripes: 0, stars: 2 },
-  { min: 22, name: "Major", stripes: 0, stars: 3 },
-  { min: 30, name: "Colonel", stripes: 1, stars: 3 },
-  { min: 40, name: "General", stripes: 2, stars: 4 },
+  { min: 0, name: "Recruit" },
+  { min: 3, name: "Private" },
+  { min: 10, name: "Corporal" },
+  { min: 25, name: "Sergeant" },
+  { min: 50, name: "Lieutenant" },
+  { min: 100, name: "Captain" },
+  { min: 200, name: "Major" },
+  { min: 350, name: "Colonel" },
+  { min: 500, name: "General" },
 ];
 
 export function rankOf(points: number) {
@@ -275,6 +275,11 @@ const RANK_ICONS: Record<string, string> = {
 };
 
 /** Rank insignia for a points total. */
+/** Rank insignia by rank name (for legends). */
+export function rankIcon(name: string, size = 22) {
+  return `<img class="rank-badge" src="${RANK_ICONS[name]}" width="${size}" height="${size}" alt="${name}" decoding="async" />`;
+}
+
 export function rankBadge(points: number, size = 22) {
   const r = rankOf(points);
   return `<img class="rank-badge" src="${RANK_ICONS[r.name]}" width="${size}" height="${size}" alt="${r.name}" title="${r.name}" decoding="async" />`;

@@ -37,5 +37,9 @@ export function loadPreview(state: any) {
     { address: addr[0], points: 3, wins: 1, losses: 0 },
     { address: addr[4], points: 0, wins: 0, losses: 2 },
   ];
+  state.playerOrder = addr;
+  state.hidden = new Set([addr[1].toLowerCase()]); // "Iron Duke" hides their profile in the preview
+  // Pretend to be "Sergeant Pepper" so the profile card and own-profile view can be previewed.
+  state.account = addr[3];
   state.loading = false;
 }

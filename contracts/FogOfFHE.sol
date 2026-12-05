@@ -73,7 +73,12 @@ contract FogOfFHE is ZamaEthereumConfig {
     mapping(bytes32 => address) private _nameOwner; // keccak(lowercase name) => owner
     mapping(address => mapping(uint256 => uint8)) private _postsOnDay; // owner => UTC day => count
 
+    /// @notice Cosmetic preference: hide your commander profile in the game UI.
+    /// @dev Battles and verdicts stay public on-chain; this only tells the frontend not to show the profile page.
+    mapping(address => bool) public profileHidden;
+
     event NameSet(address indexed player, string name);
+    event ProfileVisibility(address indexed player, bool hidden);
     event ArmyPosted(uint256 indexed armyId, address indexed owner, string name);
     event ArmyRetired(uint256 indexed armyId);
     event BattleStarted(uint256 indexed battleId, uint256 indexed armyId, address indexed attacker);
@@ -122,6 +127,12 @@ contract FogOfFHE is ZamaEthereumConfig {
         nameOf[msg.sender] = name;
         _registerPlayer(msg.sender);
         emit NameSet(msg.sender, name);
+    }
+
+    /// @notice Hide or show your commander profile in the game UI.
+    function setProfileHidden(bool hidden) external {
+        profileHidden[msg.sender] = hidden;
+        emit ProfileVisibility(msg.sender, hidden);
     }
 
     /// @notice True if nobody else holds this name (case-insensitive) and it is well formed.
