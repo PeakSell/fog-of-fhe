@@ -653,7 +653,12 @@ function openHiddenProfile(addr: string) {
       <span class="kicker">${icon("lock", 13)} Commander profile</span>
       <h2 class="hx-title" data-text="PROFILE ENCRYPTED">PROFILE ENCRYPTED</h2>
       <div class="hx-name">${rankBadge(pts, 22)} ${displayName(addr)} <span class="muted">· ${rankOf(pts).name}</span></div>
-      <p class="hx-copy">This commander keeps their record under the fog. Achievements, armies and battle history are classified.<br/><span class="muted small">Rank and points stay public on the leaderboard — like every on-chain game, the raw transactions remain on Sepolia.</span></p>
+      <p class="hx-copy">This commander has chosen to keep their profile page private. Achievements, stats and battle history aren't shown here.</p>
+      <div class="hx-note">
+        <b>${icon("eye", 13)} What hiding a profile does — and doesn't do</b>
+        <span>Hiding is a display preference on this page only. Like everything on a public blockchain, this commander's armies, battles and verdicts remain on Sepolia, so they still appear in the Arena, the War Log and the leaderboard.</span>
+        <span>What FHE keeps secret is the same for everyone, hidden profile or not: troop numbers and per-front results stay encrypted, forever.</span>
+      </div>
       <div class="hx-handle mono">0x${Array.from({ length: 24 }, () => SCRAMBLE[Math.floor(Math.random() * 16)]).join("")}… <span class="cipher">${icon("lock", 11)} access denied</span></div>
     </div>
   </div>`;
@@ -1119,7 +1124,7 @@ function leaderboardView() {
     <li class="${same(p.address, state.account) ? "me" : ""} ${i === 0 ? "leader" : ""}">
       <span class="pos">${medal(i)}</span>
       ${rankBadge(p.points, 26)}
-      <span class="pl" data-profile="${p.address}" role="button" tabindex="0"><b class="pname">${displayName(p.address)}</b><small>${rankOf(p.points).name}</small></span>
+      <span class="pl" data-profile="${p.address}" role="button" tabindex="0"><b class="pname">${displayName(p.address)}${state.hidden.has(p.address.toLowerCase()) ? `<span class="lb-lock" title="Profile hidden">${icon("lock", 11)}</span>` : ""}</b><small>${rankOf(p.points).name}</small></span>
       <b class="pts">${p.points}</b>
     </li>`;
   return `

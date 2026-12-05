@@ -804,3 +804,25 @@ button.my-rank:hover { border-color: var(--gold-2); transform: translateY(-1px);
 .seg-btn:disabled { opacity: .4; cursor: default; }
 .army-cap { margin-left: 8px; padding: 3px 8px; border-radius: 6px; font: 600 13px/1 "JetBrains Mono", monospace; letter-spacing: .04em; color: var(--gold); border: 1px solid rgba(217, 170, 70, .4); vertical-align: 4px; }
 .army-cap.full { color: var(--red); border-color: rgba(214, 83, 70, .55); }
+
+/* Medals: 13 in one row when they fit, otherwise balanced rows (7 + 6, then 5 + 5 + 3) */
+.pf-section { container-type: inline-size; }
+.medals { grid-template-columns: repeat(5, minmax(0, 1fr)) !important; gap: 12px 4px; }
+@container (min-width: 460px) { .medals { grid-template-columns: repeat(7, minmax(0, 1fr)) !important; } }
+@container (min-width: 820px) { .medals { grid-template-columns: repeat(13, minmax(0, 1fr)) !important; } }
+.medal-cell img { width: min(64px, 100%); height: auto; aspect-ratio: 1; }
+.medal-name { font-size: 11px; overflow-wrap: normal; word-break: keep-all; }
+@container (min-width: 820px) { .medal-name { font-size: 10px; letter-spacing: .03em; } }
+
+/* Dark, thin scrollbars with a gold thumb */
+* { scrollbar-width: thin; scrollbar-color: rgba(217, 170, 70, .55) #0d1218; }
+::-webkit-scrollbar { width: 8px; height: 8px; }
+::-webkit-scrollbar-track { background: #0d1218; }
+::-webkit-scrollbar-thumb { background: linear-gradient(180deg, #b78a35, #7d5f25); border-radius: 8px; border: 2px solid #0d1218; }
+::-webkit-scrollbar-thumb:hover { background: #d9aa46; }
+::-webkit-scrollbar-corner { background: #0d1218; }
+
+/* Hidden profile note & leaderboard lock */
+.hx-note { display: grid; gap: 6px; max-width: 560px; margin: 4px auto 14px; padding: 12px 14px; text-align: left; border-radius: 10px; border: 1px solid rgba(143, 176, 232, .3); background: rgba(143, 176, 232, .06); font-size: 13px; line-height: 1.5; color: #b9c6dc; }
+.hx-note b { display: flex; align-items: center; gap: 6px; color: #e6eefb; font-family: var(--head); letter-spacing: .06em; text-transform: uppercase; font-size: 12.5px; }
+.lb-lock { display: inline-flex; align-items: center; margin-left: 6px; color: #8fb0e8; vertical-align: -1px; opacity: .9; }
