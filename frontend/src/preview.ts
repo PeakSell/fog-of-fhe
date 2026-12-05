@@ -8,14 +8,23 @@ export function loadPreview(state: any) {
   const people = ["Night Owl", "Iron Duke", "Zama Fan", "Sergeant Pepper", "Ghostline", "Red Fox"];
   const addr = people.map((_, i) => A(i + 1));
   state.names = new Map(addr.map((a, i) => [a.toLowerCase(), people[i]]));
-  state.armies = [
-    { id: 0, owner: addr[1], name: "Iron Wall", active: true, defenses: 7, falls: 1, streak: 6, bestStreak: 6 },
-    { id: 1, owner: addr[2], name: "Fog Bank", active: true, defenses: 3, falls: 0, streak: 3, bestStreak: 3 },
-    { id: 2, owner: addr[3], name: "Phantom Line", active: true, defenses: 11, falls: 2, streak: 10, bestStreak: 10 },
-    { id: 3, owner: addr[5], name: "Ember Ridge", active: true, defenses: 1, falls: 1, streak: 0, bestStreak: 1 },
-  ];
+  const trainer = A(99);
+  state.trainer = trainer;
+  const real = [
+    [1, "Iron Wall", 7, 1, 6, 6], [2, "Fog Bank", 3, 0, 3, 3], [3, "Phantom Line", 11, 2, 10, 10], [5, "Ember Ridge", 1, 1, 0, 1],
+    [0, "Night Watch", 2, 0, 2, 2], [4, "Ghost Pass", 0, 1, 0, 0], [2, "Cipher Gate", 4, 2, 1, 3], [5, "Red Dawn", 0, 0, 0, 0],
+    [1, "Stone Choir", 5, 3, 2, 4], [3, "Quiet Storm", 1, 0, 1, 1], [0, "Owl's Rest", 0, 2, 0, 0], [4, "Shade Fort", 2, 1, 0, 2],
+  ] as const;
+  state.armies = real.map(([o, name, defenses, falls, streak, bestStreak], i) => ({
+    id: i, owner: addr[o], name, active: true, defenses, falls, streak, bestStreak, training: false,
+  }));
+  ["Drill Alpha", "Drill Bravo", "Drill Charlie", "Drill Delta", "Drill Echo"].forEach((name, k) =>
+    state.armies.push({ id: state.armies.length, owner: trainer, name, active: true, defenses: 0, falls: 0, streak: 0, bestStreak: 0, training: true }),
+  );
   const now = Math.floor(Date.now() / 1000);
   state.battles = [
+    { id: 7, attacker: addr[3], armyId: 16, resolved: true, attackerWon: true, highGround: 1 },
+    { id: 6, attacker: addr[0], armyId: 14, resolved: true, attackerWon: false, highGround: 2 },
     { id: 5, attacker: addr[4], armyId: 2, resolved: false, attackerWon: false, highGround: 0 },
     { id: 4, attacker: addr[1], armyId: 2, resolved: true, attackerWon: false, highGround: 2 },
     { id: 3, attacker: addr[4], armyId: 1, resolved: true, attackerWon: false, highGround: 0 },

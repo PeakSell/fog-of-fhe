@@ -35,6 +35,7 @@ interface ArmyView {
   falls: number;
   streak: number;
   bestStreak: number;
+  training: boolean; // practice bot posted by the trainer: no points, unlimited attacks
 }
 
 interface BattleView {
@@ -67,6 +68,8 @@ const state = {
   hidden: new Set<string>(), // lowercase addresses with a hidden profile
   resolveOrder: new Map<number, number>(), // battleId -> block*1e5 + logIndex of its verdict
   postsLeft: 3,
+  trainer: "" as string, // deployer address: the only one allowed to post training bots
+  page: 1, // arena page (15 cards per page)
   // Transaction hashes found in the contract's event history, for Etherscan links.
   txs: { army: new Map<number, string>(), attack: new Map<number, string>(), verdict: new Map<number, string>() },
   loading: true,
@@ -80,7 +83,7 @@ const PREVIEW = import.meta.env.VITE_PREVIEW === "1";
 // from this browser's deploy screen is used, so the game can be tried right away.
 function storedAddress() {
   try {
-    return localStorage.getItem("fof4:deployed") ?? "";
+    return localStorage.getItem("fof5:deployed") ?? "";
   } catch {
     return "";
   }
@@ -102,6 +105,27 @@ const same = (a: string, b: string) => !!a && !!b && a.toLowerCase() === b.toLow
 const pointsOf = (a: string) => state.players.find((p) => same(p.address, a))?.points ?? 0;
 const nameOf = (a: string) => state.names.get(a.toLowerCase()) ?? "";
 const displayName = (a: string) => esc(nameOf(a) || "Unnamed soldier");
+const TRAINER_NAME = "Training Command";
+const isTrainer = () => same(state.trainer, state.account);
+const isBotBattle = (b: BattleView) => !!state.armies[b.armyId]?.training;
+/** Commander line for an army: bots belong to "Training Command", never to a player profile. */
+const commanderOf = (a: ArmyView) => (a.training ? `<b>${TRAINER_NAME}</b> · <span class="tag bot">BOT</span>` : "");
+/** Practice record of a bot, counted from its public verdicts (the contract keeps no stats for bots). */
+function botRecord(a: ArmyView) {
+  const done = state.battles.filter((b) => b.armyId === a.id && b.resolved);
+  return { spars: state.battles.filter((b) => b.armyId === a.id).length, held: done.filter((b) => !b.attackerWon).length, fell: done.filter((b) => b.attackerWon).length };
+}
+/** Data for ranks and medals: battles against training bots are left out, bots belong to nobody. */
+function rankedInput() {
+  return {
+    armies: state.armies.map((a) => (a.training ? { ...a, owner: "0x0000000000000000000000000000000000000000" } : a)),
+    battles: state.battles.filter((b) => !isBotBattle(b)),
+    playerOrder: state.playerOrder,
+    named: (a: string) => !!nameOf(a),
+    points: pointsOf,
+    resolveOrder: state.resolveOrder,
+  };
+}
 // Addresses are never shown to other players: names only.
 const who = (a: string) =>
   `<span class="who" data-profile="${a}" role="button" tabindex="0" title="View commander profile">${rankBadge(pointsOf(a), 18)}<b class="pname">${displayName(a)}</b>${same(a, state.account) ? ` <span class="you">you</span>` : ""}</span>`;
@@ -348,6 +372,7 @@ async function loadAll() {
         falls: Number(a.falls),
         streak: Number(a.streak),
         bestStreak: Number(a.bestStreak),
+        training: !!a.training,
       })),
     ),
   );
@@ -402,12 +427,18 @@ async function loadAll() {
   );
   state.hidden = hidden;
   if (state.account) state.postsLeft = Number(await c.postsLeftToday(state.account));
+  try {
+    state.trainer = await c.trainer();
+  } catch {
+    state.trainer = "";
+  }
 
   state.armies = armies;
   state.battles = battles.reverse();
   state.players = players;
+  // Training bots can be attacked again and again, so they never count as "already attacked".
   state.attacked = new Set(
-    battles.filter((b) => same(b.attacker, state.account)).map((b) => b.armyId),
+    battles.filter((b) => same(b.attacker, state.account) && !armies[b.armyId]?.training).map((b) => b.armyId),
   );
   state.loading = false;
 }
@@ -523,29 +554,37 @@ function armyCard(a: ArmyView, mine: boolean) {
   let action = "";
   if (mine) action = `<button class="btn small ghost" data-open="${a.id}">Open file</button>`;
   else if (!a.active) action = `<span class="muted small">Retired</span>`;
+  else if (a.training) action = `<button class="btn small red" data-act="attack" data-id="${a.id}">${icon("sword", 14)} Train</button>`;
   else if (attacked) action = `<button class="btn small" disabled>Already attacked</button>`;
   else action = `<button class="btn small red" data-act="attack" data-id="${a.id}">${icon("sword", 14)} Attack</button>`;
   return `
-  <div class="card army-card tier-${tier}" data-open-army="${a.id}" tabindex="0" role="button" aria-label="Open ${esc(a.name)}">
+  <div class="card army-card tier-${tier} ${a.training ? "training" : ""}" data-open-army="${a.id}" tabindex="0" role="button" aria-label="Open ${esc(a.name)}">
     <div class="card-bg" aria-hidden="true" style="background-image:url(${cardBg(`${a.id}:${a.owner}`)})"></div>
     <div class="dossier-top">
-      <span class="classified">Classified</span>
+      ${a.training ? `<span class="classified bot">Training · no points</span>` : `<span class="classified">Classified</span>`}
       <span class="status ${a.active ? "on" : "off"}"><i></i>${a.active ? "Active" : "Retired"}</span>
     </div>
     <div class="card-head">
       ${emblem(`${a.id}:${a.owner}`, 48)}
       <div class="ch-text">
         <h3>${esc(a.name)}${mine ? `<span class="tag mine">yours</span>` : ""}</h3>
-        <div class="owner">Commander: <b>${displayName(a.owner)}</b> · ${rankOf(pointsOf(a.owner)).name}</div>
+        <div class="owner">Commander: ${a.training ? commanderOf(a) : `<b>${displayName(a.owner)}</b> · ${rankOf(pointsOf(a.owner)).name}`}</div>
       </div>
       ${a.streak >= 3 ? `<div class="fire" title="Unbeaten streak">${icon("fire", 14)}${a.streak}</div>` : ""}
     </div>
-    <div class="stats">
+    ${
+      a.training
+        ? (() => {
+            const r = botRecord(a);
+            return `<div class="stats"><div><b>${r.spars}</b>drills</div><div><b>${r.held}</b>held</div><div><b>${r.fell}</b>fell</div><div><b>∞</b>retries</div></div>`;
+          })()
+        : `<div class="stats">
       <div><b>${a.streak}</b>streak</div>
       <div><b>${a.defenses}</b>held</div>
       <div><b>${a.falls}</b>fell</div>
       <div><b>${a.bestStreak}</b>best</div>
-    </div>
+    </div>`
+    }
     <div class="card-foot"><span class="enc">${icon("lock", 12)} Fully encrypted</span>${action}</div>
   </div>`;
 }
@@ -614,22 +653,15 @@ function openHiddenProfile(addr: string) {
 function openProfile(addr: string) {
   const me = same(addr, state.account);
   if (!me && state.hidden.has(addr.toLowerCase())) return openHiddenProfile(addr);
-  const res = evaluate(addr, {
-    armies: state.armies,
-    battles: state.battles,
-    playerOrder: state.playerOrder,
-    named: (a) => !!nameOf(a),
-    points: pointsOf,
-    resolveOrder: state.resolveOrder,
-  });
+  const res = evaluate(addr, rankedInput());
   const st = res.stats;
   const pts = pointsOf(addr);
   const r = rankOf(pts);
   const pct = r.next ? Math.round(((pts - r.min) / (r.next.min - r.min)) * 100) : 100;
   const isHidden = state.hidden.has(addr.toLowerCase());
-  const armies = state.armies.filter((a) => same(a.owner, addr)).sort((a, b) => Number(b.active) - Number(a.active) || b.id - a.id);
+  const armies = state.armies.filter((a) => same(a.owner, addr) && !a.training).sort((a, b) => Number(b.active) - Number(a.active) || b.id - a.id);
   const recent = state.battles
-    .filter((b) => same(b.attacker, addr) || same(state.armies[b.armyId]?.owner ?? "", addr))
+    .filter((b) => same(b.attacker, addr) || (!isBotBattle(b) && same(state.armies[b.armyId]?.owner ?? "", addr)))
     .slice(0, 6);
 
   const medals = res.list
@@ -658,7 +690,7 @@ function openProfile(addr: string) {
     return `<div class="pb-row" ${b.resolved ? `data-replay-id="${b.id}" role="button" tabindex="0"` : ""}>
       <span class="pb-ic">${icon(attacking ? "sword" : "shield", 18)}</span>
       <span class="pb-main"><b>${attacking ? `Attacked ${esc(army?.name ?? "")}` : `Defended ${esc(army?.name ?? "")}`}</b>
-        <small>${attacking ? `vs ${displayName(army?.owner ?? "")}` : `vs ${displayName(b.attacker)}`}${b.resolved ? ` · High Ground: ${FRONTS[b.highGround]}` : ""}</small></span>
+        <small>${attacking ? (army?.training ? `vs ${TRAINER_NAME} · training, no points` : `vs ${displayName(army?.owner ?? "")}`) : `vs ${displayName(b.attacker)}`}${b.resolved ? ` · High Ground: ${FRONTS[b.highGround]}` : ""}</small></span>
       ${tag}
       <span class="pb-date">${new Date(b.createdAt * 1000).toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}</span>
     </div>`;
@@ -833,6 +865,7 @@ function openArmyDetail(id: number) {
     actions = `<button class="btn" data-act="reveal" data-id="${a.id}">${icon("unlock", 16)} Show my troops</button>
       ${a.active ? `<button class="btn ghost" data-act="retire" data-id="${a.id}">Retire</button>` : ""}`;
   } else if (!a.active) actions = `<span class="muted">This army is retired.</span>`;
+  else if (a.training) actions = `<button class="btn red" data-act="attack" data-id="${a.id}">${icon("sword", 16)} Train against this bot</button>`;
   else if (attacked) actions = `<button class="btn" disabled>Already attacked</button>`;
   else actions = `<button class="btn red" data-act="attack" data-id="${a.id}">${icon("sword", 16)} Attack this army</button>`;
 
@@ -845,7 +878,7 @@ function openArmyDetail(id: number) {
       ${emblem(`${a.id}:${a.owner}`, 64)}
       <div>
         <h2>${esc(a.name)}${mine ? `<span class="tag mine">yours</span>` : ""}${!a.active ? `<span class="tag dead">retired</span>` : ""}</h2>
-        <div class="owner">by ${who(a.owner)} · army #${a.id}</div>
+        <div class="owner">by ${a.training ? commanderOf(a) : who(a.owner)} · army #${a.id}</div>
       </div>
     </div>
     <div class="detail-body">
@@ -854,15 +887,23 @@ function openArmyDetail(id: number) {
         <p class="muted small center">${mine ? "Your troops are encrypted. Only you can lift the fog — tap “Show my troops”." : "Encrypted forever. Nobody can see these troops — not even the game."}</p>
       </div>
       <div class="detail-side">
-        <div class="stats big">
+        ${
+          a.training
+            ? (() => {
+                const r = botRecord(a);
+                return `<div class="stats big"><div><b>${r.spars}</b>drills</div><div><b>${r.held}</b>held</div><div><b>${r.fell}</b>fell</div><div><b>∞</b>retries</div></div>`;
+              })()
+            : `<div class="stats big">
           <div><b>${a.streak}</b>streak</div>
           <div><b>${a.defenses}</b>held</div>
           <div><b>${a.falls}</b>fell</div>
           <div><b>${a.bestStreak}</b>best</div>
-        </div>
+        </div>`
+        }
         <div class="actions col">${actions}</div>
+        ${a.training ? `<div class="bot-note">${icon("shield", 14)}<span><b>Training army · BOT.</b> Battles against it earn and cost no points, change no stats, and you can attack it as often as you like. Its troops are still fully encrypted.</span></div>` : ""}
         ${
-          !mine && a.active && !attacked
+          !mine && a.active && !attacked && !a.training
             ? `<p class="muted small">Win 4 of 6 points. One random front is the High Ground and counts double. Ties go to the defender.${a.streak ? ` Breaking this streak pays <b>${3 + a.streak}</b> points.` : ""}</p>`
             : ""
         }
@@ -910,8 +951,14 @@ function openArmyDetail(id: number) {
   );
 }
 
+const PER_PAGE = 15; // 5 rows of 3 cards
+
 function arenaView() {
-  const list = state.armies.filter((a) => a.active).sort((a, b) => b.streak - a.streak || b.id - a.id);
+  // Newest first; bots and players share one grid (bots carry a BOT tag).
+  const all = state.armies.filter((a) => a.active).sort((a, b) => b.id - a.id);
+  const pages = Math.max(1, Math.ceil(all.length / PER_PAGE));
+  state.page = Math.min(Math.max(1, state.page), pages);
+  const list = all.slice((state.page - 1) * PER_PAGE, state.page * PER_PAGE);
   return `
   <div class="section-head">
     <div><h2>Defenses in the arena</h2><p class="muted small">Choose your target. Every army hides in the fog — outthink the commander, because you'll never see the numbers.</p></div>
@@ -919,10 +966,20 @@ function arenaView() {
   </div>
   ${
     list.length
-      ? `<div class="grid">${list.map((a) => armyCard(a, same(a.owner, state.account))).join("")}</div>`
+      ? `<div class="grid arena-grid">${list.map((a) => armyCard(a, same(a.owner, state.account))).join("")}</div>${pager(state.page, pages)}`
       : `<div class="empty">No armies yet. Be the first to deploy a defense.</div>`
   }
 `;
+}
+
+function pager(page: number, pages: number) {
+  if (pages <= 1) return "";
+  const nums = Array.from({ length: pages }, (_, i) => i + 1);
+  return `<nav class="pager" aria-label="Arena pages">
+    <button class="pg-btn" data-page="${page - 1}" ${page === 1 ? "disabled" : ""} aria-label="Previous page">‹</button>
+    ${nums.map((n) => `<button class="pg-btn ${n === page ? "on" : ""}" data-page="${n}" ${n === page ? 'aria-current="page"' : ""}>${n}</button>`).join("")}
+    <button class="pg-btn" data-page="${page + 1}" ${page === pages ? "disabled" : ""} aria-label="Next page">›</button>
+  </nav>`;
 }
 
 function mineView() {
@@ -961,7 +1018,7 @@ function battlesView() {
         return `
         <div class="log-entry ${b.resolved ? (b.attackerWon ? "w" : "l") : "p"}">
           <div class="log-main">
-            <div class="log-line">${who(b.attacker)} attacked ${armyName(b.armyId)} ${outcome}</div>
+            <div class="log-line">${who(b.attacker)} ${army?.training ? "trained against" : "attacked"} ${armyName(b.armyId)} ${army?.training ? `<span class="tag bot">BOT · no points</span>` : ""} ${outcome}</div>
             <div class="log-sub">
               Battle #${b.id} · ${ago(b.createdAt)} ·
               ${b.resolved ? `High Ground: <b class="hgtxt">${icon("peak", 12)} ${FRONTS[b.highGround]}</b>` : "verdict not revealed yet"}
@@ -1153,6 +1210,13 @@ function bind() {
       handle(b.dataset.act!, Number(b.dataset.id), b);
     }),
   );
+  app.querySelectorAll<HTMLButtonElement>("[data-page]").forEach((b) =>
+    b.addEventListener("click", () => {
+      state.page = Number(b.dataset.page);
+      render();
+      app.querySelector(".arena-grid")?.scrollIntoView({ behavior: "smooth", block: "start" });
+    }),
+  );
   app.querySelectorAll<HTMLElement>("[data-open-army]").forEach((card) => {
     const open = () => openArmyDetail(Number(card.dataset.openArmy));
     card.addEventListener("click", open);
@@ -1231,7 +1295,7 @@ async function handle(act: string, id: number, btn: HTMLButtonElement) {
     if ((act === "post" || act === "attack") && !nameOf(state.account)) {
       return openNameModal(() => handle(act, id, btn));
     }
-    if (act === "post" && state.postsLeft <= 0) return toast(ERRORS.DailyLimit);
+    if (act === "post" && state.postsLeft <= 0 && !isTrainer()) return toast(ERRORS.DailyLimit);
     if (act === "post") return openBuilder({ mode: "post" });
     if (act === "attack") return openBuilder({ mode: "attack", armyId: id });
     if (act === "resolve") return await resolveFlow(id);
@@ -1300,6 +1364,8 @@ function openBuilder(opts: BuilderOpts) {
   let selected: number | null = null;
   let armyName = "";
   const target = opts.mode === "attack" ? state.armies[opts.armyId] : null;
+  const canTrain = !target && isTrainer();
+  let asBot = canTrain && state.postsLeft <= 0;
 
   const backdrop = document.createElement("div");
   backdrop.className = "backdrop";
@@ -1354,9 +1420,21 @@ function openBuilder(opts: BuilderOpts) {
     <h2 class="deploy-title">${target ? `Attack: ${esc(target.name)}` : "Deploy your troops"}</h2>
     <p class="muted small">${
       target
-        ? `Commander ${displayName(target.owner)} · streak ${target.streak}. Win 4 of 6 points — one random front is the High Ground and counts double. Ties go to the defender.`
+        ? target.training
+          ? `Commander ${TRAINER_NAME} · BOT. Win 4 of 6 points — one random front is the High Ground and counts double. Ties go to the defender.`
+          : `Commander ${displayName(target.owner)} · streak ${target.streak}. Win 4 of 6 points — one random front is the High Ground and counts double. Ties go to the defender.`
         : `Your army waits in the arena and fights anyone who attacks it, even while you're offline. <span class="posts-left">${state.postsLeft} of 3 defenses left today</span>`
     }</p>
+    ${
+      target?.training
+        ? `<div class="bot-note">${icon("shield", 14)}<span><b>Training army · BOT.</b> This is a practice battle: you earn no points and lose none, your stats and medals don't change, and you can attack this bot as often as you like. The battle is still fought fully encrypted.</span></div>`
+        : ""
+    }
+    ${
+      canTrain
+        ? `<label class="bot-toggle"><input type="checkbox" id="as-bot" ${asBot ? "checked" : ""}/><span><b>Training army (BOT)</b> — visible only to you as the trainer. Battles against it give no points, players can retry it freely, and it doesn't use your daily limit.</span></label>`
+        : ""
+    }
     <div class="deploy-body">
       <div id="bmap" class="deploy-map"></div>
       <div class="deploy-panel">
@@ -1397,6 +1475,7 @@ function openBuilder(opts: BuilderOpts) {
     </div>
   </div>`;
 
+  backdrop.querySelector<HTMLInputElement>("#as-bot")?.addEventListener("change", (e) => (asBot = (e.target as HTMLInputElement).checked));
   const nameInput = backdrop.querySelector<HTMLInputElement>("#army-name");
   nameInput?.addEventListener("input", () => (armyName = nameInput.value));
   backdrop.querySelectorAll<HTMLInputElement>("[data-range]").forEach((r) =>
@@ -1442,7 +1521,8 @@ function openBuilder(opts: BuilderOpts) {
     play("encrypt");
     if (PREVIEW) return toast("Design preview: encryption and transactions are off.");
     if (target) attackFlow(backdrop, target, troops);
-    else postFlow(backdrop, name, troops);
+    else if (!asBot && state.postsLeft <= 0) toast(ERRORS.DailyLimit);
+    else postFlow(backdrop, name, troops, asBot);
   });
   refresh();
 }
@@ -1475,8 +1555,8 @@ function progress(backdrop: HTMLElement, title: string, steps: string[]) {
   };
 }
 
-async function postFlow(backdrop: HTMLElement, name: string, troops: number[]) {
-  const p = progress(backdrop, "Posting your defense", [
+async function postFlow(backdrop: HTMLElement, name: string, troops: number[], asBot = false) {
+  const p = progress(backdrop, asBot ? "Posting a training bot" : "Posting your defense", [
     "Encrypting your army in this browser",
     "Confirm the transaction in your wallet",
     "Waiting for Sepolia to include it",
@@ -1484,7 +1564,7 @@ async function postFlow(backdrop: HTMLElement, name: string, troops: number[]) {
   try {
     const { handles, proof } = await encryptArmy(CONTRACT_ADDRESS, state.account, troops);
     p.next();
-    const tx = await writeContract().postArmy(name, handles, proof);
+    const tx = asBot ? await writeContract().postTrainingArmy(name, handles, proof) : await writeContract().postArmy(name, handles, proof);
     p.next();
     await tx.wait();
     backdrop.remove();
@@ -1492,6 +1572,7 @@ async function postFlow(backdrop: HTMLElement, name: string, troops: number[]) {
     state.tab = "mine";
     render();
     const left = state.postsLeft;
+    if (asBot) return toast("Training bot posted · it gives no points and can be attacked freely");
     toast(
       left > 0
         ? `Defense posted · you can post ${left} more ${left === 1 ? "army" : "armies"} today`
@@ -1687,6 +1768,7 @@ function showVerdict(backdrop: HTMLElement, battleId: number) {
           <h2 class="verdict-word">${verdictText}</h2>
           <div class="verdict-who">${b.attackerWon ? "The defense was broken by" : "The line was held by"} <b>${winnerName}</b></div>
           <div class="verified">${icon("check", 13)} Verdict verified · troop data remains encrypted</div>
+          ${army?.training ? `<div class="bot-line"><span class="tag bot">BOT</span> Training battle · no points won or lost</div>` : ""}
           ${iDefend ? `<div class="muted small">Your private war report is in “My armies”.</div>` : ""}
         </div>
       </div>
@@ -1738,7 +1820,7 @@ function showVerdict(backdrop: HTMLElement, battleId: number) {
 // ---------------------------------------------------------------------------
 
 function renderDeploy() {
-  const deployed = localStorage.getItem("fof4:deployed") ?? "";
+  const deployed = localStorage.getItem("fof5:deployed") ?? "";
   app.innerHTML = `
   <div class="wrap">
     ${header()}
@@ -1774,7 +1856,7 @@ function renderDeploy() {
       const contract = await factory.deploy();
       status.textContent = "Waiting for Sepolia to include it…";
       await contract.waitForDeployment();
-      localStorage.setItem("fof4:deployed", await contract.getAddress());
+      localStorage.setItem("fof5:deployed", await contract.getAddress());
       renderDeploy();
     } catch (e) {
       status.textContent = friendlyError(e);
