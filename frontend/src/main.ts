@@ -659,7 +659,7 @@ function openProfile(addr: string) {
   const r = rankOf(pts);
   const pct = r.next ? Math.round(((pts - r.min) / (r.next.min - r.min)) * 100) : 100;
   const isHidden = state.hidden.has(addr.toLowerCase());
-  const armies = state.armies.filter((a) => same(a.owner, addr) && !a.training).sort((a, b) => Number(b.active) - Number(a.active) || b.id - a.id);
+  const armies = state.armies.filter((a) => same(a.owner, addr) && !a.training && a.active).sort((a, b) => Number(b.active) - Number(a.active) || b.id - a.id);
   const recent = state.battles
     .filter((b) => same(b.attacker, addr) || (!isBotBattle(b) && same(state.armies[b.armyId]?.owner ?? "", addr)))
     .slice(0, 6);
@@ -984,7 +984,8 @@ function pager(page: number, pages: number) {
 
 function mineView() {
   if (!state.account) return `<div class="empty">Connect your wallet to see your armies.</div>`;
-  const list = state.armies.filter((a) => same(a.owner, state.account));
+  // Retired armies leave the game entirely: they are hidden here too.
+  const list = state.armies.filter((a) => same(a.owner, state.account) && a.active);
   return `
   <div class="section-head">
     <h2>My armies</h2>
@@ -1300,11 +1301,14 @@ async function handle(act: string, id: number, btn: HTMLButtonElement) {
     if (act === "attack") return openBuilder({ mode: "attack", armyId: id });
     if (act === "resolve") return await resolveFlow(id);
     if (act === "retire") {
-      if (!confirm("Retire this army? It can no longer be attacked.")) return;
+      if (!confirm("Retire this army? It will be removed from the arena for good and can no longer be attacked. Past battles stay in the war log.")) return;
       btn.disabled = true;
       await (await writeContract().retireArmy(id)).wait();
-      toast("Army retired.");
+      toast("Army retired · removed from the arena.");
       await loadAll();
+      // The RPC can lag a block behind: make sure the retired card disappears right away.
+      const gone = state.armies[id];
+      if (gone) gone.active = false;
       return render();
     }
     if (act === "reveal") return await revealMine(id, btn);
