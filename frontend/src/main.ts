@@ -212,6 +212,12 @@ const ERRORS: Record<string, string> = {
   DailyLimit: "You've posted 3 defenses today. The limit resets at 00:00 UTC.",
 };
 
+const WALLET_RPC_HELP =
+  "Your wallet's connection to the Sepolia network didn't respond correctly, so the transaction couldn't be prepared. " +
+  "This usually comes from the wallet's built-in Sepolia node (it's common with Rabby). " +
+  "To fix it, open your wallet's network settings and set the Sepolia RPC URL to https://ethereum-sepolia-rpc.publicnode.com, then refresh this page and try again. " +
+  "If the problem continues, please contact the developers by opening an issue at github.com/peaksell/fog-of-fhe/issues.";
+
 function friendlyError(e: any): string {
   const iface = readContract().interface;
   const data = e?.data ?? e?.info?.error?.data ?? e?.error?.data;
@@ -225,7 +231,7 @@ function friendlyError(e: any): string {
   const msg = e?.shortMessage || e?.reason || e?.message || String(e);
   for (const k of Object.keys(ERRORS)) if (msg.includes(k)) return ERRORS[k];
   if (/missing revert data|could not coalesce|network changed|underlying network changed/i.test(msg))
-    return "Your wallet answered from the wrong network. Switch it to Sepolia (in Rabby: Settings → enable Testnets, then pick Sepolia for this site), refresh the page and try again.";
+    return WALLET_RPC_HELP;
   return msg;
 }
 
@@ -576,14 +582,14 @@ function armyCard(a: ArmyView, mine: boolean) {
   <div class="card army-card tier-${tier} ${a.training ? "training" : ""}" data-open-army="${a.id}" tabindex="0" role="button" aria-label="Open ${esc(a.name)}">
     <div class="card-bg" aria-hidden="true" style="background-image:url(${cardBg(`${a.id}:${a.owner}`)})"></div>
     <div class="dossier-top">
-      ${a.training ? `<span class="classified bot">Training · no points</span>` : `<span class="classified">Classified</span>`}
+      ${a.training ? `<span class="classified bot">BOT · Training</span>` : `<span class="classified">Classified</span>`}
       <span class="status ${a.active ? "on" : "off"}"><i></i>${a.active ? "Active" : "Retired"}</span>
     </div>
     <div class="card-head">
       ${emblem(`${a.id}:${a.owner}`, 48)}
       <div class="ch-text">
         <h3>${esc(a.name)}${mine ? `<span class="tag mine">yours</span>` : ""}</h3>
-        <div class="owner">Commander: ${a.training ? commanderOf(a) : `<b>${displayName(a.owner)}</b> · ${rankOf(pointsOf(a.owner)).name}`}</div>
+        <div class="owner">Commander: ${a.training ? `<b>${TRAINER_NAME}</b>` : `<b>${displayName(a.owner)}</b> · ${rankOf(pointsOf(a.owner)).name}`}</div>
       </div>
       ${a.streak >= 3 ? `<div class="fire" title="Unbeaten streak">${icon("fire", 14)}${a.streak}</div>` : ""}
     </div>
@@ -966,10 +972,11 @@ function openArmyDetail(id: number) {
   );
 }
 
-const PER_PAGE = 15; // 5 rows of 3 cards
+const PER_PAGE = 16; // 4 rows of 4 cards
 
 function arenaView() {
   // Newest first; bots and players share one grid (bots carry a BOT tag).
+  // (a freshly posted army is always the highest id, so it lands first without a reload)
   const all = state.armies.filter((a) => a.active).sort((a, b) => b.id - a.id);
   const pages = Math.max(1, Math.ceil(all.length / PER_PAGE));
   state.page = Math.min(Math.max(1, state.page), pages);
@@ -1000,7 +1007,7 @@ function pager(page: number, pages: number) {
 function mineView() {
   if (!state.account) return `<div class="empty">Connect your wallet to see your armies.</div>`;
   // Retired armies leave the game entirely: they are hidden here too.
-  const list = state.armies.filter((a) => same(a.owner, state.account) && a.active);
+  const list = state.armies.filter((a) => same(a.owner, state.account) && a.active).sort((a, b) => b.id - a.id);
   return `
   <div class="section-head">
     <h2>My armies</h2>
@@ -1008,7 +1015,7 @@ function mineView() {
   </div>
   ${
     list.length
-      ? `<div class="grid">${list.map((a) => armyCard(a, true)).join("")}</div>
+      ? `<div class="grid arena-grid">${list.map((a) => armyCard(a, true)).join("")}</div>
          <p class="muted" style="font-size:13px;margin-top:12px">Only you can decrypt your troops: your wallet signs a request and Zama's KMS re-encrypts the values for your browser alone.</p>`
       : `<div class="empty">You have no armies yet.</div>`
   }`;
