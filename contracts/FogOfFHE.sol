@@ -23,7 +23,8 @@ import {ZamaEthereumConfig} from "@fhevm/solidity/config/ZamaConfig.sol";
 ///    the attacker took. Attacking armies are single-use, so this leaks nothing about any
 ///    army that will fight again, while the attacker learns nothing beyond win/lose.
 ///  - Each address may attack a given real army only once, to limit probing.
-///  - Players pick a unique public name; each may post at most 3 defenses per UTC day.
+///  - Players pick a unique public name; each may post at most 3 defenses per UTC day
+///    and keep at most 9 active armies (retire one to make room).
 ///  - Training armies: the deployer ("trainer") can post practice bots. Battles against them
 ///    are fought and revealed exactly like real ones, but change no points, streaks or stats,
 ///    and can be repeated as often as a player likes.
@@ -32,6 +33,7 @@ contract FogOfFHE is ZamaEthereumConfig {
     uint16 public constant TOTAL_TROOPS = 100;
     uint8 public constant POINTS_TO_WIN = 4; // out of 6 (5 fronts, one counts double)
     uint8 public constant MAX_POSTS_PER_DAY = 3; // per address, per UTC day
+    uint8 public constant MAX_ACTIVE_ARMIES = 9; // per address, at any time (retire one to post more)
     uint256 public constant MIN_NAME = 3;
     uint256 public constant MAX_NAME = 16;
 
@@ -61,6 +63,9 @@ contract FogOfFHE is ZamaEthereumConfig {
 
     /// @notice The deployer. Only this address can post training (practice bot) armies.
     address public immutable trainer;
+
+    /// @notice Number of active (not retired) real armies per player. Training bots don't count.
+    mapping(address => uint256) public activeArmies;
 
     Army[] private _armies;
     mapping(uint256 => euint8[5]) private _troops;
@@ -111,6 +116,7 @@ contract FogOfFHE is ZamaEthereumConfig {
     error NameTaken();
     error DailyLimit();
     error NotTrainer();
+    error TooManyArmies();
 
     constructor() {
         trainer = msg.sender;
@@ -173,7 +179,9 @@ contract FogOfFHE is ZamaEthereumConfig {
     ) external named returns (uint256 armyId) {
         uint256 day = block.timestamp / 1 days;
         if (_postsOnDay[msg.sender][day] >= MAX_POSTS_PER_DAY) revert DailyLimit();
+        if (activeArmies[msg.sender] >= MAX_ACTIVE_ARMIES) revert TooManyArmies();
         _postsOnDay[msg.sender][day] += 1;
+        activeArmies[msg.sender] += 1;
         armyId = _storeArmy(name, troops, inputProof, false);
         _registerPlayer(msg.sender);
     }
@@ -228,7 +236,9 @@ contract FogOfFHE is ZamaEthereumConfig {
         if (armyId >= _armies.length) revert UnknownArmy();
         Army storage a = _armies[armyId];
         if (a.owner != msg.sender) revert NotOwner();
+        if (!a.active) revert ArmyInactive();
         a.active = false;
+        if (!a.training) activeArmies[msg.sender] -= 1;
         emit ArmyRetired(armyId);
     }
 
